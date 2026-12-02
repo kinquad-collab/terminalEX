@@ -121,7 +121,7 @@
         // right-click paste like Windows Terminal / PuTTY
         const sel = window.getSelection();
         if (sel && !sel.isCollapsed) { try { await navigator.clipboard.writeText(sel.toString()); sel.removeAllRanges(); } catch (err) { /* ignore */ } e.preventDefault(); return; }
-        try { const t = await navigator.clipboard.readText(); if (t) { e.preventDefault(); this.paste(t); } } catch (err) { /* permission denied: allow menu */ }
+        try { const t = await navigator.clipboard.readText(); if (t) { e.preventDefault(); if (this.onUserPaste) this.onUserPaste(t, 'right-click paste'); this.paste(t); } } catch (err) { /* permission denied: allow menu */ }
       });
       this.screenEl.addEventListener('click', (e) => {
         const b = e.target.closest('[data-key]');
@@ -133,7 +133,7 @@
       });
       this.kbd.addEventListener('keydown', (e) => this.onKey(e));
       this.kbd.addEventListener('input', () => this.onInput());
-      this.kbd.addEventListener('paste', (e) => { e.preventDefault(); this.paste((e.clipboardData || window.clipboardData).getData('text')); });
+      this.kbd.addEventListener('paste', (e) => { e.preventDefault(); const t = (e.clipboardData || window.clipboardData).getData('text'); if (t && this.onUserPaste) this.onUserPaste(t, 'Ctrl+V paste'); this.paste(t); });
       this.kbd.addEventListener('focus', () => host.classList.add('focused'));
       this.kbd.addEventListener('blur', () => host.classList.remove('focused'));
       this.resizeObs = new ResizeObserver(() => { this.measure(); if (this.app && this.app.resize) { this.app.resize(); this.renderApp(); } });
@@ -304,6 +304,8 @@
       const v = this.kbd.value;
       this.kbd.value = '';
       if (!v) return;
+      // Typing delivers one character per input event; several at once means pasted, dropped or injected text.
+      if (v.length > 2 && this.onUserPaste) this.onUserPaste(v, 'text inserted all at once');
       if (this.app) { for (const ch of v) this.app.onKey({ key: ch, ctrlKey: false, altKey: false, metaKey: false, shiftKey: false, preventDefault() {} }); this.renderApp(); return; }
       if (this.keyWaiter) { const w = this.keyWaiter; this.keyWaiter = null; w(v[0]); return; }
       const p = this.pending;

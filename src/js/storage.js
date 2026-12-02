@@ -77,19 +77,20 @@
     if (has('--create', '-C')) {
       if (needRoot()) return 1;
       const name = devName(opt('--create', '-C'));
-      const level = parseInt(String(opt('--level', '-l') || '').replace(/^raid/, ''), 10);
+      const lvRaw = String(opt('--level', '-l') || '').toLowerCase().replace(/^raid/, '');
+      const level = lvRaw === 'mirror' ? 1 : lvRaw === 'stripe' ? 0 : parseInt(lvRaw, 10);
       const n = parseInt(opt('--raid-devices', '-n'), 10);
       const devs = a.filter((x) => /^\/dev\/sd[a-z]+$/.test(x)).map(devName);
       if (!/^md\d+$/.test(name)) { c.err('mdadm: an md device must be given in this mode (like /dev/md0)\n'); return 2; }
       if (A[name]) { c.err(`mdadm: /dev/${name} is already in use.\n`); return 1; }
-      if (![0, 1, 5].includes(level)) { c.err('mdadm: a RAID level is needed to create an array: --level=0 (stripe), 1 (mirror) or 5 (parity).\n'); return 2; }
+      if (![0, 1, 5].includes(level)) { c.err((lvRaw ? `mdadm: invalid raid level: ${opt('--level', '-l')}\n` : 'mdadm: a RAID level is needed to create an array.\n') + C.dim('(this lab supports --level=0 (stripe), 1 (mirror) or 5 (parity))') + '\n'); return 2; }
       if (!n || n !== devs.length) { c.err(`mdadm: You have listed ${devs.length} devices but --raid-devices=${n || '?'}. They must match.\n`); return 2; }
       if (level === 5 && n < 3) { c.err('mdadm: at least 3 raid-devices needed for level 5\n' + C.dim('(RAID 5 stores parity across 3+ disks. This lab has two spare disks, so try RAID 1 or RAID 0.)') + '\n'); return 2; }
       if (n < 2) { c.err(`mdadm: at least 2 raid-devices needed for level ${level}\n`); return 2; }
       for (const d of devs) {
         const disk = c.m.disks.find((x) => x.dev === d);
         if (!disk) { c.err(`mdadm: cannot open /dev/${d}: No such file or directory\n`); return 1; }
-        if (!disk.lab) { c.err(`mdadm: cannot open /dev/${d}: Device or resource busy\n` + C.dim(`(/dev/${d} holds this computer's files! Use the blank lab disks /dev/sdc and /dev/sdd.)`) + '\n'); return 1; }
+        if (!disk.lab) { c.err(`mdadm: cannot open /dev/${d}: Device or resource busy\n` + C.dim(`(/dev/${d} holds this computer's files! Use the blank lab disks ${c.m.disks.filter((x) => x.lab).map((x) => '/dev/' + x.dev).join(' and ')}.)`) + '\n'); return 1; }
         if (Object.values(A).some((r) => r.devices.some((x) => x.dev === d))) { c.err(`mdadm: /dev/${d} is already part of an array.\n`); return 1; }
       }
       if (level === 1) {
@@ -171,7 +172,7 @@
     const out = [];
     lines.forEach((l) => {
       out.push(l);
-      const m = /^(sd[cd])\s/.exec(l);
+      const m = /^(sd[a-z]+)\s/.exec(l);
       if (m && !c.args.includes('-f')) A.filter((a) => a.devices.some((d) => d.dev === m[1] && d.state !== 'faulty')).forEach((a, i) => out.push(`└─${a.name}`.padEnd(m[1].length + 5) + `   9:${i}    0 ${human(blocks(a) * 1024).padStart(5)}  0 raid${a.level} ${a.mount || ''}`));
     });
     c.out(out.join('\n'));

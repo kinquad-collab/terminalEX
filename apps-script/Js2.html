@@ -1515,9 +1515,9 @@
   }, { only: ['linux', 'mac', 'gitbash'] });
   def('groups', (c) => { const u = c.args[0] || c.user; c.outln(c.m.kind === 'mac' ? 'staff everyone localaccounts _appserverusr admin' : u === 'root' ? 'root' : u === 'teacher' ? 'teacher sudo' : 'student adm cdrom sudo dip plugdev users docker'); });
   def('hostname', (c) => {
-    if (c.args[0] === '-I') { c.outln(c.m.net.ip + ' '); return; }
+    if (c.args[0] === '-I') { if (c.m.kind === 'linux' && c.sh.flavor !== 'gitbash') { c.outln(TX.netLinks(c.m).filter((l) => l.up && l.carrier).map((l) => l.addrs.map((a) => a.ip).join(' ')).filter(Boolean).join(' ') + ' '); return; } c.outln(c.m.net.ip + ' '); return; }
     if (c.args[0] === '-i') { c.outln('127.0.1.1'); return; }
-    if (c.args[0] && !c.args[0].startsWith('-')) { if (c.user !== 'root') return c.fail('you must be root to change the host name'); c.m.net.hostname = c.args[0]; return; }
+    if (c.args[0] && !c.args[0].startsWith('-')) { if (c.user !== 'root') return c.fail('you must be root to change the host name'); c.m.net.hostname = c.args[0]; c.vfs.changed(); return; }
     c.outln(c.m.net.hostname);
   });
   def('uname', (c) => {
@@ -1669,8 +1669,10 @@
     rows.push(['NAME', 'MAJ:MIN', 'RM', 'SIZE', 'RO', 'TYPE', 'MOUNTPOINTS']);
     rows.push(['loop0', '7:0', '0', '4K', '1', 'loop', '/snap/bare/5']);
     rows.push(['loop1', '7:1', '0', '74.3M', '1', 'loop', '/snap/core22/1612']);
-    d0.forEach((d, di) => {
+    let sdN = 0;
+    d0.forEach((d) => {
       const maj = d.tran === 'nvme' ? 259 : 8;
+      const di = d.tran === 'nvme' ? 0 : ++sdN; // sda is 8:0, sdb 8:16 ...
       rows.push([d.dev, `${maj}:${d.tran === 'nvme' ? 0 : di * 16 - 16}`, String(d.rm || 0), TX.human(d.size), '0', 'disk', '']);
       if (f.d) return;
       d.parts.forEach((p, i) => { const last = i === d.parts.length - 1; rows.push([(last ? '└─' : '├─') + p.dev, `${maj}:${d.tran === 'nvme' ? i + 1 : di * 16 - 16 + i + 1}`, String(d.rm || 0), TX.human(p.size), '0', 'part', p.mounted !== false ? p.mount || '' : '']); });
@@ -1686,6 +1688,7 @@
     if (c.user !== 'root') { c.m.disks.forEach((d) => c.err(`fdisk: cannot open /dev/${d.dev}: Permission denied\n`)); return 1; }
     c.m.disks.forEach((d, di) => {
       const sectors = Math.round(d.size / 512);
+      if (!d.parts.length) { c.outln(`${di ? '\n' : ''}Disk /dev/${d.dev}: ${TX.human(d.size).replace(/([KMGT])$/, ' $1iB')}, ${d.size} bytes, ${sectors} sectors\nDisk model: ${d.model}\nUnits: sectors of 1 * 512 = 512 bytes\nSector size (logical/physical): 512 bytes / 512 bytes\nI/O size (minimum/optimal): 512 bytes / 512 bytes`); return; }
       c.outln(`${di ? '\n' : ''}Disk /dev/${d.dev}: ${TX.human(d.size).replace(/([KMGT])$/, ' $1iB')}, ${d.size} bytes, ${sectors} sectors\nDisk model: ${d.model}\nUnits: sectors of 1 * 512 = 512 bytes\nSector size (logical/physical): 512 bytes / 512 bytes\nI/O size (minimum/optimal): 512 bytes / 512 bytes\nDisklabel type: ${d.tran === 'usb' ? 'dos' : 'gpt'}\nDisk identifier: ${TX.sha1(d.dev).slice(0, 8).toUpperCase()}-${TX.sha1(d.dev).slice(8, 12).toUpperCase()}\n`);
       const rows = [['Device', 'Start', 'End', 'Sectors', 'Size', 'Type']];
       let start = 2048;
@@ -1733,7 +1736,7 @@
     const a = c.args.join(' ');
     const m = c.m;
     const memTotal = m.hw.memTotal;
-    const self = { pid: m.nextPid, name: 'ps', cmd: 'ps ' + a, user: c.user, tty: c.m.kind === 'mac' ? 'ttys000' : 'pts/0', rss: 3900, vsz: 11000, stat: 'R+', cpu: 0 };
+    const self = { pid: m.nextPid, name: 'ps', cmd: 'ps ' + a, start: TX.p2(new Date().getHours()) + ':' + TX.p2(new Date().getMinutes()), user: c.user, tty: c.m.kind === 'mac' ? 'ttys000' : 'pts/0', rss: 3900, vsz: 11000, stat: 'R+', cpu: 0 };
     const procs = m.procs.concat([self]);
     if (c.sh.flavor === 'gitbash') {
       c.outln('      PID    PPID    PGID     WINPID   TTY         UID    STIME COMMAND');
@@ -1891,22 +1894,98 @@
 
   // ------------------------------------------------------------------ network
   const netT = (c) => c.m.net;
+  // ip: reads and changes the machine's interfaces (TX.netLinks) so server provisioning is real state, not just output.
+  const maskBits = (p) => { const n = p ? (0xffffffff << (32 - p)) >>> 0 : 0; return [24, 16, 8, 0].map((k) => (n >>> k) & 255).join('.'); };
+  const bcast = (ip, p) => { const a = ip.split('.').map(Number); const n = ((a[0] << 24) | (a[1] << 16) | (a[2] << 8) | a[3]) >>> 0; const b = (n | (p >= 32 ? 0 : (0xffffffff >>> p))) >>> 0; return [24, 16, 8, 0].map((k) => (b >>> k) & 255).join('.'); };
+  const netOf = (ip, p) => { const a = ip.split('.').map(Number); const n = ((a[0] << 24) | (a[1] << 16) | (a[2] << 8) | a[3]) >>> 0; const m = p ? (0xffffffff << (32 - p)) >>> 0 : 0; const x = (n & m) >>> 0; return [24, 16, 8, 0].map((k) => (x >>> k) & 255).join('.'); };
+  const validIp = (ip) => /^\d{1,3}(\.\d{1,3}){3}$/.test(ip) && ip.split('.').every((o) => +o <= 255);
+  TX.netHelpers = { maskBits, bcast, netOf, validIp };
   def('ip', (c) => {
     const n = netT(c);
-    const [obj, sub] = c.args.filter((a) => !a.startsWith('-'));
+    const L = TX.netLinks(c.m);
+    const x = c.m.extra;
+    const words = c.args.filter((a) => !/^-(c|color|br|brief|4|6|s|d|o)$/.test(a));
+    const [obj, sub, ...rest] = words;
     const color = c.args.includes('-c') || c.args.includes('-color');
     const brief = c.args.includes('-br') || c.args.includes('-brief');
     const cg = (s) => (color && c.tty ? C.green(s) : s), cb = (s) => (color && c.tty ? C.blue(s) : s), cm = (s) => (color && c.tty ? C.magenta(s) : s);
+    const state = (l) => (l.up && l.carrier ? 'UP' : 'DOWN');
+    const flags = (l) => (l.up ? (l.carrier ? '<BROADCAST,MULTICAST,UP,LOWER_UP>' : '<NO-CARRIER,BROADCAST,MULTICAST,UP>') : '<BROADCAST,MULTICAST>');
+    const needRoot = () => { if (c.user !== 'root') { c.err('RTNETLINK answers: Operation not permitted\n'); return true; } return false; };
+    const findDev = (args) => { const i = args.indexOf('dev'); const name = i >= 0 ? args[i + 1] : null; return { name, link: name ? L.find((l) => l.name === name) : null }; };
+    const devFilter = (args) => { const d = args.filter((a) => a !== 'show' && a !== 'dev')[0]; return d ? L.filter((l) => l.name === d) : L; };
     if (!obj) { c.err('Usage: ip [ OPTIONS ] OBJECT { COMMAND | help }\nwhere  OBJECT := { address | link | route | neigh | ... }\n'); return 255; }
     if ('address'.startsWith(obj) || obj === 'a' || obj === 'addr') {
-      if (brief) { c.outln(`lo               UNKNOWN        127.0.0.1/8 ::1/128\n${n.iface.padEnd(16)} UP             ${n.ip}/24 ${n.ip6}/64\n${n.wifi.padEnd(16)} DOWN           `); return; }
-      c.outln(`1: ${cb('lo')}: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n    inet ${cm('127.0.0.1')}/8 scope host lo\n       valid_lft forever preferred_lft forever\n    inet6 ::1/128 scope host noprefixroute \n       valid_lft forever preferred_lft forever\n2: ${cb(n.iface)}: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state ${cg('UP')} group default qlen 1000\n    link/ether ${n.mac} brd ff:ff:ff:ff:ff:ff\n    inet ${cm(n.ip)}/24 brd 192.168.1.255 scope global dynamic noprefixroute ${n.iface}\n       valid_lft 85672sec preferred_lft 85672sec\n    inet6 ${n.ip6}/64 scope link noprefixroute \n       valid_lft forever preferred_lft forever\n3: ${cb(n.wifi)}: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc noqueue state DOWN group default qlen 1000\n    link/ether 3c:a9:f4:21:7b:0e brd ff:ff:ff:ff:ff:ff`);
+      if (sub === 'add' || sub === 'del' || sub === 'delete') {
+        const cidr = rest[0];
+        const { name, link } = findDev(rest);
+        if (!cidr || !/^[\d.]+(\/\d+)?$/.test(cidr) || !validIp(cidr.split('/')[0])) { c.err(`Error: any valid prefix is expected rather than "${cidr || ''}".\n`); return 1; }
+        if (!name) { c.err('Not enough information: "dev" argument is required.\n'); return 2; }
+        if (!link) { c.err(`Cannot find device "${name}"\n`); return 1; }
+        if (needRoot()) return 2;
+        const [ip, pfxS] = cidr.split('/');
+        const pfx = pfxS === undefined ? 32 : +pfxS;
+        if (pfx > 32) { c.err(`Error: any valid prefix is expected rather than "${cidr}".\n`); return 1; }
+        const has = link.addrs.findIndex((a) => a.ip === ip);
+        if (sub === 'add') { if (has >= 0) { c.err('RTNETLINK answers: File exists\n'); return 2; } link.addrs.push({ ip, pfx }); }
+        else { if (has < 0) { c.err('RTNETLINK answers: Cannot assign requested address\n'); return 2; } link.addrs.splice(has, 1); }
+        c.vfs.changed(); return 0;
+      }
+      if (sub === 'flush') { const { link } = findDev(rest); const l = link || L.find((k) => k.name === rest[0]); if (!l) { c.err(`Device "${rest[0] || ''}" does not exist.\n`); return 1; } if (needRoot()) return 2; l.addrs = []; c.vfs.changed(); return 0; }
+      const show = devFilter(sub ? [sub].concat(rest) : []);
+      if (sub && sub !== 'show' && !show.length) { c.err(`Device "${sub === 'show' ? rest[0] : sub}" does not exist.\n`); return 1; }
+      const all = [{ name: 'lo', lo: true }].concat(L);
+      if (brief) { all.filter((l) => l.lo || show.includes(l)).forEach((l) => c.outln(l.lo ? 'lo               UNKNOWN        127.0.0.1/8 ::1/128 ' : `${l.name.padEnd(16)} ${state(l).padEnd(14)} ${l.addrs.map((a) => a.ip + '/' + a.pfx).join(' ')}${l.up && l.carrier && l === L[0] ? ' ' + n.ip6 + '/64' : ''} `)); return; }
+      const out = [];
+      all.forEach((l, i) => {
+        if (!l.lo && !show.includes(l)) return;
+        if (l.lo) { if (show.length !== L.length) return; out.push(`1: ${cb('lo')}: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n    inet ${cm('127.0.0.1')}/8 scope host lo\n       valid_lft forever preferred_lft forever\n    inet6 ::1/128 scope host noprefixroute \n       valid_lft forever preferred_lft forever`); return; }
+        out.push(`${i + 1}: ${cb(l.name)}: ${flags(l)} mtu 1500 qdisc ${l.up ? 'fq_codel' : 'noop'} state ${l.up && l.carrier ? cg('UP') : 'DOWN'} group default qlen 1000\n    link/ether ${l.mac} brd ff:ff:ff:ff:ff:ff`);
+        l.addrs.forEach((a) => out.push(`    inet ${cm(a.ip)}/${a.pfx} ${a.pfx < 31 ? 'brd ' + bcast(a.ip, a.pfx) + ' ' : ''}scope global ${a.dyn ? 'dynamic ' : ''}${l.name}\n       valid_lft ${a.dyn ? '85672sec' : 'forever'} preferred_lft ${a.dyn ? '85672sec' : 'forever'}`));
+        if (l.up && l.carrier && l === L[0]) out.push(`    inet6 ${n.ip6}/64 scope link \n       valid_lft forever preferred_lft forever`);
+      });
+      c.outln(out.join('\n'));
       return;
     }
-    if ('route'.startsWith(obj) || obj === 'r') { c.outln(`default via ${n.gw} dev ${n.iface} proto dhcp src ${n.ip} metric 100 \n192.168.1.0/24 dev ${n.iface} proto kernel scope link src ${n.ip} metric 100 `); return; }
-    if ('link'.startsWith(obj) || obj === 'l') { c.outln(`1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\n    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n2: ${n.iface}: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP mode DEFAULT group default qlen 1000\n    link/ether ${n.mac} brd ff:ff:ff:ff:ff:ff\n3: ${n.wifi}: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc noqueue state DOWN mode DORMANT group default qlen 1000\n    link/ether 3c:a9:f4:21:7b:0e brd ff:ff:ff:ff:ff:ff`); return; }
+    if ('route'.startsWith(obj) || obj === 'r') {
+      if (sub === 'add' || sub === 'replace' || sub === 'del' || sub === 'delete') {
+        const dest = rest[0];
+        const vi = rest.indexOf('via');
+        if (needRoot()) return 2;
+        if (dest !== 'default' && dest !== '0.0.0.0/0') { x.routes = x.routes || []; if (sub.startsWith('del')) x.routes = x.routes.filter((r) => r.dest !== dest); else x.routes.push({ dest, via: vi >= 0 ? rest[vi + 1] : null, dev: findDev(rest).name }); c.vfs.changed(); return 0; }
+        if (sub.startsWith('del')) { if (!x.gw) { c.err('RTNETLINK answers: No such process\n'); return 2; } x.gw = null; c.vfs.changed(); return 0; }
+        const gw = vi >= 0 ? rest[vi + 1] : null;
+        if (!gw || !validIp(gw)) { c.err(`Error: inet address is expected rather than "${gw || ''}".\n`); return 1; }
+        if (sub === 'add' && x.gw) { c.err('RTNETLINK answers: File exists\n'); return 2; }
+        const onLink = L.find((l) => l.up && l.addrs.some((a) => netOf(a.ip, a.pfx) === netOf(gw, a.pfx)));
+        if (!onLink) { c.err('Error: Nexthop has invalid gateway.\n'); return 2; }
+        x.gw = gw; x.gwDev = onLink.name; c.vfs.changed(); return 0;
+      }
+      const lines = [];
+      if (x.gw) { const dev = x.gwDev || n.iface; const l0 = L.find((l) => l.name === dev) || L[0]; lines.push(`default via ${x.gw} dev ${dev} proto ${x.gwDev ? 'static' : 'dhcp'} ${l0.addrs[0] ? 'src ' + l0.addrs[0].ip + ' ' : ''}metric 100 `); }
+      const seen = new Set();
+      L.filter((l) => l.up && l.carrier).forEach((l) => l.addrs.forEach((a) => { const net = netOf(a.ip, a.pfx) + '/' + a.pfx; if (seen.has(net)) return; seen.add(net); lines.push(`${net} dev ${l.name} proto kernel scope link src ${a.ip} ${a.dyn ? 'metric 100 ' : ''}`); }));
+      (x.routes || []).forEach((r) => lines.push(`${r.dest}${r.via ? ' via ' + r.via : ''}${r.dev ? ' dev ' + r.dev : ''} `));
+      c.outln(lines.join('\n'));
+      return;
+    }
+    if ('link'.startsWith(obj) || obj === 'l') {
+      if (sub === 'set') {
+        const name = rest[0] === 'dev' ? rest[1] : rest[0];
+        const l = L.find((k) => k.name === name);
+        if (!l) { c.err(`Cannot find device "${name || ''}"\n`); return 1; }
+        if (needRoot()) return 2;
+        if (rest.includes('up')) l.up = true; else if (rest.includes('down')) l.up = false; else { c.err('Error: either "dev" is duplicate, or "' + (rest[1] || '') + '" is a garbage.\n'); return 1; }
+        c.vfs.changed(); return 0;
+      }
+      const out = ['1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\n    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00'];
+      L.forEach((l, i) => out.push(`${i + 2}: ${l.name}: ${flags(l)} mtu 1500 qdisc ${l.up ? 'fq_codel' : 'noop'} state ${state(l)} mode DEFAULT group default qlen 1000\n    link/ether ${l.mac} brd ff:ff:ff:ff:ff:ff`));
+      if (brief) { c.outln(['lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP> '].concat(L.map((l) => `${l.name.padEnd(16)} ${state(l).padEnd(14)} ${l.mac} ${flags(l)} `)).join('\n')); return; }
+      c.outln(out.join('\n'));
+      return;
+    }
     if ('neighbour'.startsWith(obj) || obj === 'n') { c.outln(`${n.gw} dev ${n.iface} lladdr 44:d9:e7:0a:1b:2c REACHABLE\n192.168.1.57 dev ${n.iface} lladdr a4:83:e7:1c:9b:20 STALE\n192.168.1.105 dev ${n.iface} lladdr 3c:52:82:5a:10:fe STALE`); return; }
-    void sub;
+    if (obj === 'help') { c.outln('Usage: ip [ OPTIONS ] OBJECT { COMMAND | help }\nwhere  OBJECT := { address | link | route | neigh }\n       OPTIONS := { -br[ief] | -c[olor] | -4 | -6 }\n\nExamples:\n  ip addr                              show addresses\n  ip addr add 10.0.0.5/24 dev eth0     add an address\n  ip link set eth0 up                  turn an interface on\n  ip route add default via 10.0.0.1    set the default gateway'); return 0; }
     c.err(`Object "${obj}" is unknown, try "ip help".\n`); return 1;
   }, { only: LX });
   def('ifconfig', (c) => {
@@ -2086,6 +2165,87 @@
     if (/wifi/.test(a)) { c.outln(`IN-USE  BSSID              SSID              MODE   CHAN  RATE        SIGNAL  BARS  SECURITY\n        44:D9:E7:0A:1B:30  SchoolNet-Students Infra  36    540 Mbit/s  82      ▂▄▆█  WPA2 802.1X\n        44:D9:E7:0A:1B:31  SchoolNet-Guest   Infra  6     130 Mbit/s  74      ▂▄▆_  WPA2\n        9C:3D:CF:11:22:33  Kinny's iPhone    Infra  11    130 Mbit/s  41      ▂▄__  WPA3\n        F0:9F:C2:AA:BB:CC  xfinitywifi       Infra  1     65 Mbit/s   22      ▂___  --`); return; }
     c.outln(`${c.m.net.iface}: connected to Wired connection 1\n        "Intel Ethernet I219-LM"\n        ethernet (e1000e), ${c.m.net.mac.toUpperCase()}, hw, mtu 1500\n        ip4 default\n        inet4 ${c.m.net.ip}/24\n        route4 192.168.1.0/24 metric 100\n        route4 default via ${c.m.net.gw} metric 100\n\n${c.m.net.wifi}: disconnected\n        "Intel Alder Lake-P PCH CNVi WiFi"\n        wifi (iwlwifi), 3C:A9:F4:21:7B:0E, hw, mtu 1500\n\nlo: connected (externally) to lo\n        "lo"\n        loopback (unknown), 00:00:00:00:00:00, sw, mtu 65536\n\nDNS configuration:\n        servers: ${c.m.net.dns}\n        domains: lan\n        interface: ${c.m.net.iface}`);
   }, { only: LX });
+  // ------------------------------------------------------------------ server administration
+  def('hostnamectl', (c) => {
+    const [sub, val] = c.args.filter((a) => !a.startsWith('-'));
+    if (sub === 'set-hostname' || sub === 'hostname' && val) {
+      if (!val) { c.err('Too few arguments.\n'); return 1; }
+      if (c.user !== 'root') { c.err(`${C.style(['bold', 'red'], '==== AUTHENTICATING FOR org.freedesktop.hostname1.set-static-hostname ====')}\nAuthentication is required to set the statically configured local hostname, as well as the pretty hostname.\nAuthenticating as: Student,,, (student)\nCould not set static hostname: Access denied\n`); return 1; }
+      if (!/^[a-zA-Z0-9][a-zA-Z0-9.-]{0,62}$/.test(val)) { c.err(`Invalid static hostname '${val}'\n`); return 1; }
+      c.m.net.hostname = val;
+      try { c.vfs.writeFile(['etc', 'hostname'], val + '\n', { user: 'root' }); } catch (e) { c.vfs.changed(); }
+      return 0;
+    }
+    if (sub && sub !== 'status') { c.err(`Unknown command verb '${sub}'.\n`); return 1; }
+    const hw = c.m.hw;
+    const id = TX.sha1(c.m.net.mac).slice(0, 32);
+    c.outln(`     Static hostname: ${c.m.net.hostname}\n           Icon name: ${hw.server ? 'computer-vm' : 'computer-laptop'}\n             Chassis: ${hw.server ? 'vm 🖴' : 'laptop 💻'}\n          Machine ID: ${id}\n             Boot ID: ${TX.sha1(id).slice(0, 32)}\n${hw.server ? '      Virtualization: vmware\n' : ''}    Operating System: ${hw.os}\n              Kernel: Linux ${hw.kernel}\n        Architecture: x86-64\n     Hardware Vendor: ${hw.board.split(' ').slice(0, 2).join(' ').replace(/,$/, '')}\n      Hardware Model: ${hw.board.split(' ').slice(2).join(' ') || hw.board}\n    Firmware Version: 6.00`);
+  }, { only: LX });
+
+  // netplan: the Ubuntu Server way to make network settings permanent.
+  function netplanParse(text) {
+    const out = {};
+    let inEth = false, cur = null, ethIndent = -1, ifIndent = -1, inAddr = false;
+    for (const raw of text.split('\n')) {
+      const line = raw.replace(/#.*$/, '');
+      if (!line.trim()) continue;
+      const ind = line.match(/^ */)[0].length;
+      const t = line.trim();
+      if (/^(ethernets|wifis|bridges|bonds):/.test(t)) { inEth = /^ethernets/.test(t); ethIndent = ind; cur = null; continue; }
+      if (inEth && ind <= ethIndent) { inEth = false; cur = null; }
+      if (!inEth) continue;
+      if (cur === null || ind <= ifIndent) {
+        const m = t.match(/^([\w.-]+):\s*$/);
+        if (m) { cur = out[m[1]] = { addrs: [], dhcp: false, gw: null }; ifIndent = ind; inAddr = false; continue; }
+      }
+      if (!cur) continue;
+      let m;
+      if ((m = t.match(/^dhcp4:\s*(\S+)/))) { cur.dhcp = /^(true|yes|on)$/i.test(m[1]); inAddr = false; continue; }
+      if ((m = t.match(/^gateway4:\s*([\d.]+)/))) { cur.gw = m[1]; inAddr = false; continue; }
+      if ((m = t.match(/^addresses:\s*\[(.*)\]/))) { cur.addrs.push(...m[1].split(',').map((v) => v.trim().replace(/['"]/g, '')).filter(Boolean)); inAddr = false; continue; }
+      if (/^addresses:\s*$/.test(t)) { inAddr = true; continue; }
+      if (inAddr && (m = t.match(/^-\s*["']?([\d.]+\/\d+)/))) { cur.addrs.push(m[1]); continue; }
+      if ((m = t.match(/^-?\s*to:\s*["']?(default|0\.0\.0\.0\/0)/))) { cur.wantDefault = true; inAddr = false; continue; }
+      if (cur.wantDefault && (m = t.match(/^via:\s*["']?([\d.]+)/))) { cur.gw = m[1]; cur.wantDefault = false; continue; }
+      if (/^[\w-]+:/.test(t)) inAddr = false;
+    }
+    return out;
+  }
+  def('netplan', async (c) => {
+    const sub = c.args.filter((a) => !a.startsWith('-'))[0];
+    const dir = c.vfs.get(['etc', 'netplan']);
+    const files = dir && dir.t === 'd' ? Object.keys(dir.ch || {}).filter((f) => /\.ya?ml$/.test(f)).sort() : [];
+    const readAll = () => files.map((f) => c.vfs.content(c.vfs.get(['etc', 'netplan', f]))).join('\n');
+    if (sub === 'get') { if (c.user !== 'root') { c.err('Permission denied\n'); return 1; } c.out(readAll()); return 0; }
+    if (sub === 'generate' || sub === 'apply' || sub === 'try') {
+      if (c.user !== 'root') { c.err('Permission denied\n'); return 1; }
+      const text = readAll();
+      if (/\t/.test(text)) { c.err(`/etc/netplan/${files[0]}:1:1: Invalid YAML: tabs are not allowed for indent:\n`); return 78; }
+      const conf = netplanParse(text);
+      if (!/network:/.test(text)) { c.err(`/etc/netplan/${files[0] || '50-cloud-init.yaml'}: Error in network definition: unknown key\n`); return 78; }
+      const L = TX.netLinks(c.m);
+      for (const name of Object.keys(conf)) {
+        if (!L.find((l) => l.name === name)) { c.outln(C.yellow(`WARNING: Cannot find unique matching interface for ${name}`)); continue; }
+        for (const cidr of conf[name].addrs) { const [ip, p] = cidr.split('/'); if (!TX.netHelpers.validIp(ip) || !(+p >= 0 && +p <= 32)) { c.err(`/etc/netplan/${files[0]}: Error in network definition: malformed address '${cidr}', must be X.X.X.X/NN or X:X:X:X:X:X:X:X/NN\n`); return 78; } }
+      }
+      if (sub === 'generate') return 0;
+      if (sub === 'try') { c.outln('Do you want to keep these settings?\n\n\nPress ENTER before the timeout to accept the new configuration\n\n'); await c.readLine('Changes will revert in 120 seconds '); c.outln('Configuration accepted.'); }
+      for (const name of Object.keys(conf)) {
+        const l = L.find((k) => k.name === name);
+        if (!l) continue;
+        const cf = conf[name];
+        l.up = true;
+        l.addrs = (cf.dhcp ? l.addrs.filter((a) => a.dyn) : []).concat(cf.addrs.map((cidr) => ({ ip: cidr.split('/')[0], pfx: +cidr.split('/')[1] })));
+        if (cf.dhcp && !l.addrs.some((a) => a.dyn) && name === c.m.net.iface) l.addrs.unshift({ ip: c.m.net.ip, pfx: 24, dyn: true });
+        if (cf.gw) { c.m.extra.gw = cf.gw; c.m.extra.gwDev = name; }
+      }
+      c.vfs.changed();
+      return 0;
+    }
+    c.outln('usage: /usr/sbin/netplan  [-h] [--debug]  ...\n\nNetwork configuration in YAML\n\nAvailable commands:\n    help      Show this help message\n    apply     Apply current netplan config to running system\n    generate  Generate backend specific configuration files from /etc/netplan/*.yaml\n    get       Get a setting by specifying a nested key\n    try       Try to apply a new netplan config to running system, with automatic rollback');
+    return sub ? 1 : 0;
+  }, { only: LX });
+
   def('ufw', (c) => {
     if (c.user !== 'root') return c.fail('ERROR: You need to be root to run this script');
     c.outln('Status: active\n\nTo                         Action      From\n--                         ------      ----\n22/tcp                     ALLOW       Anywhere\n80/tcp                     ALLOW       Anywhere\n22/tcp (v6)                ALLOW       Anywhere (v6)\n80/tcp (v6)                ALLOW       Anywhere (v6)');
@@ -2116,12 +2276,13 @@
     let [user, host] = target.includes('@') ? target.split('@') : [c.user === 'root' ? 'root' : 'student', target];
     const ip = TX.resolve(host);
     if (!ip) { c.err(`ssh: Could not resolve hostname ${host}: ${c.m.kind === 'mac' ? 'nodename nor servname provided, or not known' : 'Name or service not known'}\n`); return 255; }
-    const kinds = { '192.168.1.42': 'linux', '192.168.1.57': 'mac', '192.168.1.105': 'windows' };
-    const kind = kinds[ip];
+    const kinds = { '192.168.1.42': 'linux', '192.168.1.57': 'mac', '192.168.1.105': 'windows', '192.168.1.50': 'server' };
+    let kind = kinds[ip];
+    if (!kind && TX.app.machines.server && TX.netLinks(TX.app.machines.server).some((l) => l.up && l.addrs.some((a) => a.ip === ip))) kind = 'server';
     await c.sleep(300);
     if (!kind) { await c.sleep(1500); c.err(`ssh: connect to host ${host} port 22: ${ip.startsWith('192') ? 'Connection refused' : 'Connection timed out'}\n`); return 255; }
     if (kind === 'windows') { c.err(`ssh: connect to host ${host} port 22: Connection refused\n${C.dim('(the OpenSSH Server service is stopped on DESKTOP-LAB42)')}\n`); return 255; }
-    if (kind === 'linux') { const svc = TX.app.machine('linux').services.find((s) => s.name === 'ssh'); if (svc && !svc.active) { c.err(`ssh: connect to host ${host} port 22: Connection refused\n`); return 255; } }
+    if (kind === 'linux' || kind === 'server') { const svc = TX.app.machine(kind).services.find((s) => s.name === 'ssh'); if (svc && !svc.active) { c.err(`ssh: connect to host ${host} port 22: Connection refused\n`); return 255; } }
     const known = c.sh.session.knownHosts = c.sh.session.knownHosts || new Set();
     if (!known.has(host)) {
       c.outln(`The authenticity of host '${host} (${ip})' can't be established.\nED25519 key fingerprint is SHA256:${TX.b64encode(TX.sha256(host)).slice(0, 43)}.\nThis key is not known by any other names.`);
@@ -2296,17 +2457,22 @@
         if (c.user !== 'root') { c.err('Reading package lists... Done\nE: Could not open lock file /var/lib/apt/lists/lock - open (13: Permission denied)\nE: Unable to lock directory /var/lib/apt/lists/\n'); return 100; }
         const repos = ['http://archive.ubuntu.com/ubuntu noble InRelease', 'http://archive.ubuntu.com/ubuntu noble-updates InRelease [126 kB]', 'http://security.ubuntu.com/ubuntu noble-security InRelease [126 kB]', 'http://archive.ubuntu.com/ubuntu noble-backports InRelease [126 kB]', 'http://archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages [541 kB]', 'http://security.ubuntu.com/ubuntu noble-security/main amd64 Packages [372 kB]'];
         for (let i = 0; i < repos.length; i++) { await c.sleep(TX.randInt(150, 500)); c.outln((i === 0 ? 'Hit:' : 'Get:') + (i + 1) + ' ' + repos[i]); }
-        c.outln(`Fetched 1,291 kB in 2s (${TX.randInt(500, 900)} kB/s)\nReading package lists... Done\nBuilding dependency tree... Done\nReading state information... Done\n12 packages can be upgraded. Run 'apt list --upgradable' to see them.`);
+        const x = c.m.extra || (c.m.extra = {});
+        c.outln(`Fetched 1,291 kB in 2s (${TX.randInt(500, 900)} kB/s)\nReading package lists... Done\nBuilding dependency tree... Done\nReading state information... Done\n${x.aptUpgraded ? 'All packages are up to date.' : "12 packages can be upgraded. Run 'apt list --upgradable' to see them."}`);
+        x.aptUpdated = Date.now(); c.vfs.changed();
         return 0;
       }
       case 'upgrade': case 'full-upgrade': case 'dist-upgrade': {
         if (c.user !== 'root') { c.err('E: Could not open lock file /var/lib/dpkg/lock-frontend - open (13: Permission denied)\nE: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), are you root?\n'); return 100; }
-        const up = ['firefox', 'libssl3t64', 'openssl', 'linux-firmware', 'python3.12', 'snapd', 'tzdata', 'vim-common', 'curl', 'libcurl4t64', 'git', 'git-man'];
+        const x = c.m.extra || (c.m.extra = {});
+        if (x.aptUpgraded) { c.outln('Reading package lists... Done\nBuilding dependency tree... Done\nReading state information... Done\nCalculating upgrade... Done\n0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.'); return 0; }
+        const up = c.m.hw.server ? ['openssh-server', 'openssh-client', 'libssl3t64', 'openssl', 'linux-firmware', 'python3.12', 'snapd', 'tzdata', 'vim-common', 'curl', 'libcurl4t64', 'sudo'] : ['firefox', 'libssl3t64', 'openssl', 'linux-firmware', 'python3.12', 'snapd', 'tzdata', 'vim-common', 'curl', 'libcurl4t64', 'git', 'git-man'];
         c.outln(`Reading package lists... Done\nBuilding dependency tree... Done\nReading state information... Done\nCalculating upgrade... Done\nThe following packages will be upgraded:\n  ${up.join(' ')}\n12 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\nNeed to get 312 MB of archives.\nAfter this operation, 4,112 kB of additional disk space will be used.`);
         const ans = c.args.includes('-y') ? 'y' : await c.readLine('Do you want to continue? [Y/n] ');
         if (/^n/i.test(ans)) { c.outln('Abort.'); return 1; }
         for (const p of up) { await c.sleep(180); c.outln(`Unpacking ${p} ... Setting up ${p} ...`); }
         c.outln('Processing triggers for libc-bin (2.39-0ubuntu8.3) ...');
+        x.aptUpgraded = Date.now(); c.vfs.changed();
         return 0;
       }
       case 'install': case 'reinstall': return aptInstall(c, args.slice(1), false);
@@ -2316,6 +2482,7 @@
         c.outln('Listing... Done');
         const inst = c.args.includes('--installed');
         const up = c.args.includes('--upgradable');
+        if (up && c.m.extra && c.m.extra.aptUpgraded) return 0;
         if (up) { ['firefox', 'openssl', 'git', 'curl'].forEach((p) => c.outln(`${C.green(p)}/noble-updates 2.0.1 amd64 [upgradable from: 2.0.0]`)); return 0; }
         Object.keys(TX.PKGS).filter((p) => !inst || c.m.installed.has(p)).forEach((p) => c.outln(`${C.green(p)}/noble,now ${TX.PKGS[p].ver} amd64${c.m.installed.has(p) ? ' [installed]' : ''}`));
         return 0;
@@ -2442,7 +2609,7 @@
   def('reset-machine', async (c) => {
     const ans = await c.readLine(C.yellow('Reset this pretend computer to factory settings? All your files will be lost. [y/N] '));
     if (!/^y/i.test(ans)) { c.outln('Cancelled.'); return 1; }
-    TX.app.resetMachine(c.m.kind);
+    TX.app.resetMachine(c.m.key || c.m.kind);
     return 0;
   });
   def('tput', (c) => { const a = c.args[0]; if (a === 'cols') c.outln(String(c.term.cols)); else if (a === 'lines') c.outln(String(c.term.rows)); else if (a === 'clear') c.term.clear(); else if (a === 'bold') c.out('\x1b[1m'); else if (a === 'sgr0') c.out('\x1b[0m'); else if (a === 'setaf') c.out('\x1b[3' + (c.args[1] || '7') + 'm'); });

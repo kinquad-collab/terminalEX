@@ -100,6 +100,35 @@ When every practice mission in a lesson is done, its test unlocks (Lesson 12: af
 - Passing earns a **certificate** (locked name, lesson, skills, score, attempt, missions, hints used, date):
   🖨 print / save as PDF, or ⬇ download an image.
 
+## Git Bash Server Provisioning Test
+
+A timed, hands-on test in **Git Bash** (home page → **🔒 Server Provisioning Test**, or Missions → *Server test* in a
+Git Bash tab). Students need a **test password from the teacher** to start; the clock (30 minutes) starts then and
+cannot be paused. They `ssh` from Git Bash into a fresh Ubuntu Server, **srv-test** (192.168.1.50), and provision it:
+
+| # | Objective | Checked by |
+|---|---|---|
+| 1 | Connect to the server from Git Bash | an ssh login from a Git Bash tab |
+| 2 | Find the Ubuntu release and kernel version | commands run on the server |
+| 3–4 | Refresh the package lists, install all updates | the server's apt state |
+| 5 | Rename the server `web01` | the hostname |
+| 6–7 | Add 192.168.1.60/24 to the main card; turn on the second card and give it 10.10.0.5/24 | the real interface state (`ip` or `netplan apply`) |
+| 8–10 | Find the two empty disks, build a RAID 1 `/dev/md0` from them, check its status | the array itself |
+| 11–12 | List every process; stop the rogue process eating the CPU | the process table |
+| 13 | Create the user `webadmin` with a home folder | the accounts and `/home` |
+
+- **No hints.** The panel has no hint or answer buttons, and the test server drops the simulator's grey teaching tips,
+  so students see only what a real server prints. The Quick reference, the Interactive Cheat Sheet and `man` stay open.
+- **Graded on state, not on typing.** Any working method counts (`ip` or `netplan`, `ps aux` or `top`); wrong values
+  (a /16 prefix, RAID 0, `useradd` without a home folder) do not. Work done after time is up does not count.
+- **Pasting is recorded** (Ctrl+V, right-click paste, or text arriving all at once) with the time and the text.
+  Clicking a command in the Quick reference is allowed and listed separately.
+- **Teachers** get a results report (each objective with the minute it was done, score, time used, how many times the
+  test was started on that computer, and every paste) from a command and password given to them separately.
+  The same report offers to reset the test for the next student. This state lives in the browser
+  (`localStorage`), outside the progress file, and survives *Settings → Reset everything*; a student who clears the
+  browser's site data can erase it, so supervise the room as you would for any open-browser test.
+
 ## One progress file: the proof and the way back
 
 Same design as SheetEX. On the first visit a student types a first and last name and **locks** it. The student menu

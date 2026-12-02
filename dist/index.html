@@ -502,6 +502,27 @@ body.testing #tabs, body.testing .actions, body.testing .newtab { visibility: hi
   .student-pill { display: none; }
 }
 
+/* ---------- Git Bash server test */
+.seg { display: flex; gap: 4px; margin: 0 0 12px; padding: 3px; border-radius: 9px; background: rgba(127,127,127,.12); }
+.seg-b { flex: 1; border: 0; background: transparent; color: inherit; font: inherit; font-size: 13px; font-weight: 600; padding: 7px 8px; border-radius: 7px; cursor: pointer; opacity: .75; }
+.seg-b.on { background: var(--panel, #2a2d36); opacity: 1; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+.t-start { display: grid; gap: 8px; margin: 10px 0; }
+.t-start label { font-size: 13px; font-weight: 600; }
+.t-start input { font: inherit; padding: 9px 10px; border-radius: 8px; border: 1px solid rgba(127,127,127,.4); background: rgba(0,0,0,.2); color: inherit; }
+.t-start .pill { justify-self: start; }
+.t-msg { color: #ff6b6b; margin: 0; font-size: 13px; }
+.t-clockrow { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 4px 0 6px; }
+.t-clock { font: 700 28px/1 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
+.t-banner { margin: 8px 0 12px; padding: 10px 12px; border-radius: 8px; font-weight: 600; font-size: 13px; }
+.t-banner.ok { background: rgba(57,217,138,.15); border: 1px solid rgba(57,217,138,.5); }
+.t-banner.bad { background: rgba(255,107,107,.15); border: 1px solid rgba(255,107,107,.5); }
+.t-list .t-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 4px; }
+.t-list .t-row p { margin: 4px 0 0; font-size: 13px; opacity: .85; }
+.test-timer { font: 700 13px/1 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; padding: 7px 10px; border-radius: 999px; background: rgba(57,217,138,.15); border: 1px solid rgba(57,217,138,.45); white-space: nowrap; }
+.test-timer.low { background: rgba(255,176,0,.18); border-color: rgba(255,176,0,.6); }
+.test-timer.over { background: rgba(127,127,127,.15); border-color: rgba(127,127,127,.4); }
+.test-timer[hidden] { display: none; }
+
   </style>
 </head>
 <body>
@@ -521,6 +542,7 @@ body.testing #tabs, body.testing .actions, body.testing .newtab { visibility: hi
       <div class="actions">
         <button id="btn-home" class="icon-btn" title="Home: lessons, tests, certificates (Alt+H)" aria-label="Home"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9H4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M10 20v-5h4v5" fill="none" stroke="currentColor" stroke-width="1.7"/></svg></button>
         <button id="btn-history" class="icon-btn" title="History &amp; family tree" aria-label="History and family tree"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="6" cy="18" r="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="18" cy="18" r="2.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M12 7v4M12 11l-6 5M12 11l6 5" stroke="currentColor" stroke-width="1.6" fill="none"/></svg></button>
+        <span id="test-timer" class="test-timer" hidden title="Server test time remaining"></span>
         <button id="btn-missions" class="pill" title="Missions (Alt+M)"><span aria-hidden="true">🏁</span> Missions <span class="xp-badge"><span id="xp-count">0</span> XP</span></button>
         <button id="btn-cheat" class="icon-btn" title="Interactive Cheat Sheet (Alt+C)" aria-label="Interactive Cheat Sheet"><svg viewBox="0 0 24 24"><path d="M5 4h10a3 3 0 013 3v13H8a3 3 0 01-3-3z" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M5 17a3 3 0 013-3h10" fill="none" stroke="currentColor" stroke-width="1.7"/></svg></button>
         <button id="btn-student" class="pill student-pill" title="Your name and progress file"></button>
@@ -2293,7 +2315,8 @@ export EDITOR=nano
     constructor(kind, savedRoot) {
       const d = KINDS[kind];
       if (!d) throw new Error('Unknown machine kind: ' + kind);
-      this.kind = kind; // linux | mac | windows | dos | solaris | freebsd | unix
+      this.key = kind; // registry name (the Git Bash test server is 'server')
+      this.kind = d.as || kind; // linux | mac | windows | dos | solaris | freebsd | unix  (the test server runs as 'linux')
       this.def = d;
       this.family = d.family || (kind === 'windows' || kind === 'dos' ? 'windows' : 'unix');
       this.hw = HW[kind];
@@ -2307,7 +2330,7 @@ export EDITOR=nano
       this.installed = new Set(d.installed);
       const root = savedRoot || d.build();
       this.vfs = new TX.VFS(root, { ci: d.ci, gens: null });
-      this.vfs.gens = d.gens ? d.gens(this) : gens(kind, this);
+      this.vfs.gens = d.gens ? d.gens(this) : gens(this.kind, this);
       this.home = d.home.slice();
       this.extra = d.extra ? d.extra() : {};
       this.env = {};
@@ -2320,11 +2343,24 @@ export EDITOR=nano
       return { total, used, free: total - used - cache - buffers, cache, buffers, avail: total - used, swapTotal: this.hw.swap || 2097148, swapUsed: 0, shared: Math.floor(total * 0.03) };
     }
     load() { const b = 0.4 + this.procs.reduce((a, p) => a + p.cpu, 0) / 40; return [b + Math.random() * 0.3, b * 0.9, b * 0.8]; }
-    tickProcs() { this.procs.forEach((p) => { p.cpu = Math.max(0, (p.cpu || 0) * 0.6 + (Math.random() < 0.3 ? Math.random() * (p.user === 'root' ? 1.5 : 6) : 0)); }); }
+    tickProcs() { this.procs.forEach((p) => { if (p.hog) { p.cpu = p.hog + Math.random() * 2.5; return; } p.cpu = Math.max(0, (p.cpu || 0) * 0.6 + (Math.random() < 0.3 ? Math.random() * (p.user === 'root' ? 1.5 : 6) : 0)); }); }
     spawn(name, extra = {}) { const p = Object.assign({ pid: this.nextPid++, name, cmd: name, user: 'student', cpu: 0.1, rss: TX.randInt(3000, 90000), vsz: TX.randInt(10000, 400000), stat: 'S', start: TX.p2(new Date().getHours()) + ':' + TX.p2(new Date().getMinutes()), tty: 'pts/0' }, extra); this.procs.push(p); return p; }
     kill(pid) { const i = this.procs.findIndex((p) => p.pid === pid); if (i < 0) return false; this.procs.splice(i, 1); return true; }
   }
   TX.Machine = Machine;
+  // Network interfaces with their addresses (used by ip / netplan). Built lazily from the machine's NET entry, so
+  // computers saved by older versions keep working.
+  TX.netLinks = (m) => {
+    const x = m.extra || (m.extra = {});
+    if (!x.links) {
+      const n = m.net;
+      x.links = [{ name: n.iface, mac: n.mac, up: true, carrier: true, addrs: [{ ip: n.ip, pfx: 24, dyn: true }] }];
+      if (n.iface2) x.links.push({ name: n.iface2, mac: n.mac2, up: false, carrier: true, addrs: [] });
+      if (n.wifi) x.links.push({ name: n.wifi, mac: '3c:a9:f4:21:7b:0e', up: true, carrier: false, addrs: [] });
+    }
+    if (x.gw === undefined) x.gw = m.net.gw;
+    return x.links;
+  };
   TX.machineGens = gens;
   TX.mkProcs = mkProcs;
   TX.SAMPLE = { README, HELLO_PY, GROCERIES, GRADES, POEM, SECRET, TODO, projectFiles };
@@ -2340,7 +2376,7 @@ export EDITOR=nano
     'collegeboard.org': ['104.18.12.33'], 'apstudents.collegeboard.org': ['104.18.13.33'], 'code.org': ['52.84.150.18'], 'khanacademy.org': ['151.101.1.195'],
     'youtube.com': ['142.250.64.78'], 'amazon.com': ['205.251.242.103'], 'openai.com': ['104.18.33.45'], 'anthropic.com': ['160.79.104.10'], 'claude.ai': ['160.79.104.10'],
     'wttr.in': ['5.9.243.187'], 'ifconfig.me': ['34.160.111.145'], 'localhost': ['127.0.0.1'], 'router.lan': ['192.168.1.1'], 'fcps.edu': ['198.51.100.50'], 'forsyth.k12.ga.us': ['198.51.100.60'],
-    'ubuntu-lab': ['192.168.1.42'], 'ubuntu-lab.lan': ['192.168.1.42'], 'macbook-pro.lan': ['192.168.1.57'], 'desktop-lab42': ['192.168.1.105'], 'desktop-lab42.lan': ['192.168.1.105'],
+    'srv-test': ['192.168.1.50'], 'srv-test.lan': ['192.168.1.50'], 'ubuntu-lab': ['192.168.1.42'], 'ubuntu-lab.lan': ['192.168.1.42'], 'macbook-pro.lan': ['192.168.1.57'], 'desktop-lab42': ['192.168.1.105'], 'desktop-lab42.lan': ['192.168.1.105'],
     '8.8.8.8': ['8.8.8.8'], '1.1.1.1': ['1.1.1.1'], '192.168.1.1': ['192.168.1.1'], '127.0.0.1': ['127.0.0.1'],
   };
   TX.resolve = (host) => {
@@ -2819,7 +2855,7 @@ export EDITOR=nano
         // right-click paste like Windows Terminal / PuTTY
         const sel = window.getSelection();
         if (sel && !sel.isCollapsed) { try { await navigator.clipboard.writeText(sel.toString()); sel.removeAllRanges(); } catch (err) { /* ignore */ } e.preventDefault(); return; }
-        try { const t = await navigator.clipboard.readText(); if (t) { e.preventDefault(); this.paste(t); } } catch (err) { /* permission denied: allow menu */ }
+        try { const t = await navigator.clipboard.readText(); if (t) { e.preventDefault(); if (this.onUserPaste) this.onUserPaste(t, 'right-click paste'); this.paste(t); } } catch (err) { /* permission denied: allow menu */ }
       });
       this.screenEl.addEventListener('click', (e) => {
         const b = e.target.closest('[data-key]');
@@ -2831,7 +2867,7 @@ export EDITOR=nano
       });
       this.kbd.addEventListener('keydown', (e) => this.onKey(e));
       this.kbd.addEventListener('input', () => this.onInput());
-      this.kbd.addEventListener('paste', (e) => { e.preventDefault(); this.paste((e.clipboardData || window.clipboardData).getData('text')); });
+      this.kbd.addEventListener('paste', (e) => { e.preventDefault(); const t = (e.clipboardData || window.clipboardData).getData('text'); if (t && this.onUserPaste) this.onUserPaste(t, 'Ctrl+V paste'); this.paste(t); });
       this.kbd.addEventListener('focus', () => host.classList.add('focused'));
       this.kbd.addEventListener('blur', () => host.classList.remove('focused'));
       this.resizeObs = new ResizeObserver(() => { this.measure(); if (this.app && this.app.resize) { this.app.resize(); this.renderApp(); } });
@@ -3002,6 +3038,8 @@ export EDITOR=nano
       const v = this.kbd.value;
       this.kbd.value = '';
       if (!v) return;
+      // Typing delivers one character per input event; several at once means pasted, dropped or injected text.
+      if (v.length > 2 && this.onUserPaste) this.onUserPaste(v, 'text inserted all at once');
       if (this.app) { for (const ch of v) this.app.onKey({ key: ch, ctrlKey: false, altKey: false, metaKey: false, shiftKey: false, preventDefault() {} }); this.renderApp(); return; }
       if (this.keyWaiter) { const w = this.keyWaiter; this.keyWaiter = null; w(v[0]); return; }
       const p = this.pending;
@@ -5218,6 +5256,12 @@ export EDITOR=nano
     }
     makeCtx(name, args, io, opts = {}) {
       const sh = this;
+      // A machine can ask for no teaching tips (the Git Bash test server): drop the grey "(tip ...)" asides.
+      if (sh.m && sh.m.def && sh.m.def.noHints && !io.noHintsWrapped) {
+        const strip = (s) => String(s).replace(/\x1b\[2m\([^\x1b]*\)\x1b\[0m\n?/g, '');
+        const raw = io;
+        io = Object.assign({}, raw, { out: (s) => raw.out(strip(s)), err: (s) => raw.err(strip(s)), noHintsWrapped: true });
+      }
       const ctx = {
         sh, name, args, io,
         stdin: io.stdin, tty: io.tty && !io.pipeOut, term: this.term, m: this.m, vfs: this.vfs,
@@ -6981,9 +7025,9 @@ export EDITOR=nano
   }, { only: ['linux', 'mac', 'gitbash'] });
   def('groups', (c) => { const u = c.args[0] || c.user; c.outln(c.m.kind === 'mac' ? 'staff everyone localaccounts _appserverusr admin' : u === 'root' ? 'root' : u === 'teacher' ? 'teacher sudo' : 'student adm cdrom sudo dip plugdev users docker'); });
   def('hostname', (c) => {
-    if (c.args[0] === '-I') { c.outln(c.m.net.ip + ' '); return; }
+    if (c.args[0] === '-I') { if (c.m.kind === 'linux' && c.sh.flavor !== 'gitbash') { c.outln(TX.netLinks(c.m).filter((l) => l.up && l.carrier).map((l) => l.addrs.map((a) => a.ip).join(' ')).filter(Boolean).join(' ') + ' '); return; } c.outln(c.m.net.ip + ' '); return; }
     if (c.args[0] === '-i') { c.outln('127.0.1.1'); return; }
-    if (c.args[0] && !c.args[0].startsWith('-')) { if (c.user !== 'root') return c.fail('you must be root to change the host name'); c.m.net.hostname = c.args[0]; return; }
+    if (c.args[0] && !c.args[0].startsWith('-')) { if (c.user !== 'root') return c.fail('you must be root to change the host name'); c.m.net.hostname = c.args[0]; c.vfs.changed(); return; }
     c.outln(c.m.net.hostname);
   });
   def('uname', (c) => {
@@ -7135,8 +7179,10 @@ export EDITOR=nano
     rows.push(['NAME', 'MAJ:MIN', 'RM', 'SIZE', 'RO', 'TYPE', 'MOUNTPOINTS']);
     rows.push(['loop0', '7:0', '0', '4K', '1', 'loop', '/snap/bare/5']);
     rows.push(['loop1', '7:1', '0', '74.3M', '1', 'loop', '/snap/core22/1612']);
-    d0.forEach((d, di) => {
+    let sdN = 0;
+    d0.forEach((d) => {
       const maj = d.tran === 'nvme' ? 259 : 8;
+      const di = d.tran === 'nvme' ? 0 : ++sdN; // sda is 8:0, sdb 8:16 ...
       rows.push([d.dev, `${maj}:${d.tran === 'nvme' ? 0 : di * 16 - 16}`, String(d.rm || 0), TX.human(d.size), '0', 'disk', '']);
       if (f.d) return;
       d.parts.forEach((p, i) => { const last = i === d.parts.length - 1; rows.push([(last ? '└─' : '├─') + p.dev, `${maj}:${d.tran === 'nvme' ? i + 1 : di * 16 - 16 + i + 1}`, String(d.rm || 0), TX.human(p.size), '0', 'part', p.mounted !== false ? p.mount || '' : '']); });
@@ -7152,6 +7198,7 @@ export EDITOR=nano
     if (c.user !== 'root') { c.m.disks.forEach((d) => c.err(`fdisk: cannot open /dev/${d.dev}: Permission denied\n`)); return 1; }
     c.m.disks.forEach((d, di) => {
       const sectors = Math.round(d.size / 512);
+      if (!d.parts.length) { c.outln(`${di ? '\n' : ''}Disk /dev/${d.dev}: ${TX.human(d.size).replace(/([KMGT])$/, ' $1iB')}, ${d.size} bytes, ${sectors} sectors\nDisk model: ${d.model}\nUnits: sectors of 1 * 512 = 512 bytes\nSector size (logical/physical): 512 bytes / 512 bytes\nI/O size (minimum/optimal): 512 bytes / 512 bytes`); return; }
       c.outln(`${di ? '\n' : ''}Disk /dev/${d.dev}: ${TX.human(d.size).replace(/([KMGT])$/, ' $1iB')}, ${d.size} bytes, ${sectors} sectors\nDisk model: ${d.model}\nUnits: sectors of 1 * 512 = 512 bytes\nSector size (logical/physical): 512 bytes / 512 bytes\nI/O size (minimum/optimal): 512 bytes / 512 bytes\nDisklabel type: ${d.tran === 'usb' ? 'dos' : 'gpt'}\nDisk identifier: ${TX.sha1(d.dev).slice(0, 8).toUpperCase()}-${TX.sha1(d.dev).slice(8, 12).toUpperCase()}\n`);
       const rows = [['Device', 'Start', 'End', 'Sectors', 'Size', 'Type']];
       let start = 2048;
@@ -7199,7 +7246,7 @@ export EDITOR=nano
     const a = c.args.join(' ');
     const m = c.m;
     const memTotal = m.hw.memTotal;
-    const self = { pid: m.nextPid, name: 'ps', cmd: 'ps ' + a, user: c.user, tty: c.m.kind === 'mac' ? 'ttys000' : 'pts/0', rss: 3900, vsz: 11000, stat: 'R+', cpu: 0 };
+    const self = { pid: m.nextPid, name: 'ps', cmd: 'ps ' + a, start: TX.p2(new Date().getHours()) + ':' + TX.p2(new Date().getMinutes()), user: c.user, tty: c.m.kind === 'mac' ? 'ttys000' : 'pts/0', rss: 3900, vsz: 11000, stat: 'R+', cpu: 0 };
     const procs = m.procs.concat([self]);
     if (c.sh.flavor === 'gitbash') {
       c.outln('      PID    PPID    PGID     WINPID   TTY         UID    STIME COMMAND');
@@ -7357,22 +7404,98 @@ export EDITOR=nano
 
   // ------------------------------------------------------------------ network
   const netT = (c) => c.m.net;
+  // ip: reads and changes the machine's interfaces (TX.netLinks) so server provisioning is real state, not just output.
+  const maskBits = (p) => { const n = p ? (0xffffffff << (32 - p)) >>> 0 : 0; return [24, 16, 8, 0].map((k) => (n >>> k) & 255).join('.'); };
+  const bcast = (ip, p) => { const a = ip.split('.').map(Number); const n = ((a[0] << 24) | (a[1] << 16) | (a[2] << 8) | a[3]) >>> 0; const b = (n | (p >= 32 ? 0 : (0xffffffff >>> p))) >>> 0; return [24, 16, 8, 0].map((k) => (b >>> k) & 255).join('.'); };
+  const netOf = (ip, p) => { const a = ip.split('.').map(Number); const n = ((a[0] << 24) | (a[1] << 16) | (a[2] << 8) | a[3]) >>> 0; const m = p ? (0xffffffff << (32 - p)) >>> 0 : 0; const x = (n & m) >>> 0; return [24, 16, 8, 0].map((k) => (x >>> k) & 255).join('.'); };
+  const validIp = (ip) => /^\d{1,3}(\.\d{1,3}){3}$/.test(ip) && ip.split('.').every((o) => +o <= 255);
+  TX.netHelpers = { maskBits, bcast, netOf, validIp };
   def('ip', (c) => {
     const n = netT(c);
-    const [obj, sub] = c.args.filter((a) => !a.startsWith('-'));
+    const L = TX.netLinks(c.m);
+    const x = c.m.extra;
+    const words = c.args.filter((a) => !/^-(c|color|br|brief|4|6|s|d|o)$/.test(a));
+    const [obj, sub, ...rest] = words;
     const color = c.args.includes('-c') || c.args.includes('-color');
     const brief = c.args.includes('-br') || c.args.includes('-brief');
     const cg = (s) => (color && c.tty ? C.green(s) : s), cb = (s) => (color && c.tty ? C.blue(s) : s), cm = (s) => (color && c.tty ? C.magenta(s) : s);
+    const state = (l) => (l.up && l.carrier ? 'UP' : 'DOWN');
+    const flags = (l) => (l.up ? (l.carrier ? '<BROADCAST,MULTICAST,UP,LOWER_UP>' : '<NO-CARRIER,BROADCAST,MULTICAST,UP>') : '<BROADCAST,MULTICAST>');
+    const needRoot = () => { if (c.user !== 'root') { c.err('RTNETLINK answers: Operation not permitted\n'); return true; } return false; };
+    const findDev = (args) => { const i = args.indexOf('dev'); const name = i >= 0 ? args[i + 1] : null; return { name, link: name ? L.find((l) => l.name === name) : null }; };
+    const devFilter = (args) => { const d = args.filter((a) => a !== 'show' && a !== 'dev')[0]; return d ? L.filter((l) => l.name === d) : L; };
     if (!obj) { c.err('Usage: ip [ OPTIONS ] OBJECT { COMMAND | help }\nwhere  OBJECT := { address | link | route | neigh | ... }\n'); return 255; }
     if ('address'.startsWith(obj) || obj === 'a' || obj === 'addr') {
-      if (brief) { c.outln(`lo               UNKNOWN        127.0.0.1/8 ::1/128\n${n.iface.padEnd(16)} UP             ${n.ip}/24 ${n.ip6}/64\n${n.wifi.padEnd(16)} DOWN           `); return; }
-      c.outln(`1: ${cb('lo')}: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n    inet ${cm('127.0.0.1')}/8 scope host lo\n       valid_lft forever preferred_lft forever\n    inet6 ::1/128 scope host noprefixroute \n       valid_lft forever preferred_lft forever\n2: ${cb(n.iface)}: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state ${cg('UP')} group default qlen 1000\n    link/ether ${n.mac} brd ff:ff:ff:ff:ff:ff\n    inet ${cm(n.ip)}/24 brd 192.168.1.255 scope global dynamic noprefixroute ${n.iface}\n       valid_lft 85672sec preferred_lft 85672sec\n    inet6 ${n.ip6}/64 scope link noprefixroute \n       valid_lft forever preferred_lft forever\n3: ${cb(n.wifi)}: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc noqueue state DOWN group default qlen 1000\n    link/ether 3c:a9:f4:21:7b:0e brd ff:ff:ff:ff:ff:ff`);
+      if (sub === 'add' || sub === 'del' || sub === 'delete') {
+        const cidr = rest[0];
+        const { name, link } = findDev(rest);
+        if (!cidr || !/^[\d.]+(\/\d+)?$/.test(cidr) || !validIp(cidr.split('/')[0])) { c.err(`Error: any valid prefix is expected rather than "${cidr || ''}".\n`); return 1; }
+        if (!name) { c.err('Not enough information: "dev" argument is required.\n'); return 2; }
+        if (!link) { c.err(`Cannot find device "${name}"\n`); return 1; }
+        if (needRoot()) return 2;
+        const [ip, pfxS] = cidr.split('/');
+        const pfx = pfxS === undefined ? 32 : +pfxS;
+        if (pfx > 32) { c.err(`Error: any valid prefix is expected rather than "${cidr}".\n`); return 1; }
+        const has = link.addrs.findIndex((a) => a.ip === ip);
+        if (sub === 'add') { if (has >= 0) { c.err('RTNETLINK answers: File exists\n'); return 2; } link.addrs.push({ ip, pfx }); }
+        else { if (has < 0) { c.err('RTNETLINK answers: Cannot assign requested address\n'); return 2; } link.addrs.splice(has, 1); }
+        c.vfs.changed(); return 0;
+      }
+      if (sub === 'flush') { const { link } = findDev(rest); const l = link || L.find((k) => k.name === rest[0]); if (!l) { c.err(`Device "${rest[0] || ''}" does not exist.\n`); return 1; } if (needRoot()) return 2; l.addrs = []; c.vfs.changed(); return 0; }
+      const show = devFilter(sub ? [sub].concat(rest) : []);
+      if (sub && sub !== 'show' && !show.length) { c.err(`Device "${sub === 'show' ? rest[0] : sub}" does not exist.\n`); return 1; }
+      const all = [{ name: 'lo', lo: true }].concat(L);
+      if (brief) { all.filter((l) => l.lo || show.includes(l)).forEach((l) => c.outln(l.lo ? 'lo               UNKNOWN        127.0.0.1/8 ::1/128 ' : `${l.name.padEnd(16)} ${state(l).padEnd(14)} ${l.addrs.map((a) => a.ip + '/' + a.pfx).join(' ')}${l.up && l.carrier && l === L[0] ? ' ' + n.ip6 + '/64' : ''} `)); return; }
+      const out = [];
+      all.forEach((l, i) => {
+        if (!l.lo && !show.includes(l)) return;
+        if (l.lo) { if (show.length !== L.length) return; out.push(`1: ${cb('lo')}: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000\n    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n    inet ${cm('127.0.0.1')}/8 scope host lo\n       valid_lft forever preferred_lft forever\n    inet6 ::1/128 scope host noprefixroute \n       valid_lft forever preferred_lft forever`); return; }
+        out.push(`${i + 1}: ${cb(l.name)}: ${flags(l)} mtu 1500 qdisc ${l.up ? 'fq_codel' : 'noop'} state ${l.up && l.carrier ? cg('UP') : 'DOWN'} group default qlen 1000\n    link/ether ${l.mac} brd ff:ff:ff:ff:ff:ff`);
+        l.addrs.forEach((a) => out.push(`    inet ${cm(a.ip)}/${a.pfx} ${a.pfx < 31 ? 'brd ' + bcast(a.ip, a.pfx) + ' ' : ''}scope global ${a.dyn ? 'dynamic ' : ''}${l.name}\n       valid_lft ${a.dyn ? '85672sec' : 'forever'} preferred_lft ${a.dyn ? '85672sec' : 'forever'}`));
+        if (l.up && l.carrier && l === L[0]) out.push(`    inet6 ${n.ip6}/64 scope link \n       valid_lft forever preferred_lft forever`);
+      });
+      c.outln(out.join('\n'));
       return;
     }
-    if ('route'.startsWith(obj) || obj === 'r') { c.outln(`default via ${n.gw} dev ${n.iface} proto dhcp src ${n.ip} metric 100 \n192.168.1.0/24 dev ${n.iface} proto kernel scope link src ${n.ip} metric 100 `); return; }
-    if ('link'.startsWith(obj) || obj === 'l') { c.outln(`1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\n    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00\n2: ${n.iface}: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP mode DEFAULT group default qlen 1000\n    link/ether ${n.mac} brd ff:ff:ff:ff:ff:ff\n3: ${n.wifi}: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc noqueue state DOWN mode DORMANT group default qlen 1000\n    link/ether 3c:a9:f4:21:7b:0e brd ff:ff:ff:ff:ff:ff`); return; }
+    if ('route'.startsWith(obj) || obj === 'r') {
+      if (sub === 'add' || sub === 'replace' || sub === 'del' || sub === 'delete') {
+        const dest = rest[0];
+        const vi = rest.indexOf('via');
+        if (needRoot()) return 2;
+        if (dest !== 'default' && dest !== '0.0.0.0/0') { x.routes = x.routes || []; if (sub.startsWith('del')) x.routes = x.routes.filter((r) => r.dest !== dest); else x.routes.push({ dest, via: vi >= 0 ? rest[vi + 1] : null, dev: findDev(rest).name }); c.vfs.changed(); return 0; }
+        if (sub.startsWith('del')) { if (!x.gw) { c.err('RTNETLINK answers: No such process\n'); return 2; } x.gw = null; c.vfs.changed(); return 0; }
+        const gw = vi >= 0 ? rest[vi + 1] : null;
+        if (!gw || !validIp(gw)) { c.err(`Error: inet address is expected rather than "${gw || ''}".\n`); return 1; }
+        if (sub === 'add' && x.gw) { c.err('RTNETLINK answers: File exists\n'); return 2; }
+        const onLink = L.find((l) => l.up && l.addrs.some((a) => netOf(a.ip, a.pfx) === netOf(gw, a.pfx)));
+        if (!onLink) { c.err('Error: Nexthop has invalid gateway.\n'); return 2; }
+        x.gw = gw; x.gwDev = onLink.name; c.vfs.changed(); return 0;
+      }
+      const lines = [];
+      if (x.gw) { const dev = x.gwDev || n.iface; const l0 = L.find((l) => l.name === dev) || L[0]; lines.push(`default via ${x.gw} dev ${dev} proto ${x.gwDev ? 'static' : 'dhcp'} ${l0.addrs[0] ? 'src ' + l0.addrs[0].ip + ' ' : ''}metric 100 `); }
+      const seen = new Set();
+      L.filter((l) => l.up && l.carrier).forEach((l) => l.addrs.forEach((a) => { const net = netOf(a.ip, a.pfx) + '/' + a.pfx; if (seen.has(net)) return; seen.add(net); lines.push(`${net} dev ${l.name} proto kernel scope link src ${a.ip} ${a.dyn ? 'metric 100 ' : ''}`); }));
+      (x.routes || []).forEach((r) => lines.push(`${r.dest}${r.via ? ' via ' + r.via : ''}${r.dev ? ' dev ' + r.dev : ''} `));
+      c.outln(lines.join('\n'));
+      return;
+    }
+    if ('link'.startsWith(obj) || obj === 'l') {
+      if (sub === 'set') {
+        const name = rest[0] === 'dev' ? rest[1] : rest[0];
+        const l = L.find((k) => k.name === name);
+        if (!l) { c.err(`Cannot find device "${name || ''}"\n`); return 1; }
+        if (needRoot()) return 2;
+        if (rest.includes('up')) l.up = true; else if (rest.includes('down')) l.up = false; else { c.err('Error: either "dev" is duplicate, or "' + (rest[1] || '') + '" is a garbage.\n'); return 1; }
+        c.vfs.changed(); return 0;
+      }
+      const out = ['1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000\n    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00'];
+      L.forEach((l, i) => out.push(`${i + 2}: ${l.name}: ${flags(l)} mtu 1500 qdisc ${l.up ? 'fq_codel' : 'noop'} state ${state(l)} mode DEFAULT group default qlen 1000\n    link/ether ${l.mac} brd ff:ff:ff:ff:ff:ff`));
+      if (brief) { c.outln(['lo               UNKNOWN        00:00:00:00:00:00 <LOOPBACK,UP,LOWER_UP> '].concat(L.map((l) => `${l.name.padEnd(16)} ${state(l).padEnd(14)} ${l.mac} ${flags(l)} `)).join('\n')); return; }
+      c.outln(out.join('\n'));
+      return;
+    }
     if ('neighbour'.startsWith(obj) || obj === 'n') { c.outln(`${n.gw} dev ${n.iface} lladdr 44:d9:e7:0a:1b:2c REACHABLE\n192.168.1.57 dev ${n.iface} lladdr a4:83:e7:1c:9b:20 STALE\n192.168.1.105 dev ${n.iface} lladdr 3c:52:82:5a:10:fe STALE`); return; }
-    void sub;
+    if (obj === 'help') { c.outln('Usage: ip [ OPTIONS ] OBJECT { COMMAND | help }\nwhere  OBJECT := { address | link | route | neigh }\n       OPTIONS := { -br[ief] | -c[olor] | -4 | -6 }\n\nExamples:\n  ip addr                              show addresses\n  ip addr add 10.0.0.5/24 dev eth0     add an address\n  ip link set eth0 up                  turn an interface on\n  ip route add default via 10.0.0.1    set the default gateway'); return 0; }
     c.err(`Object "${obj}" is unknown, try "ip help".\n`); return 1;
   }, { only: LX });
   def('ifconfig', (c) => {
@@ -7552,6 +7675,87 @@ export EDITOR=nano
     if (/wifi/.test(a)) { c.outln(`IN-USE  BSSID              SSID              MODE   CHAN  RATE        SIGNAL  BARS  SECURITY\n        44:D9:E7:0A:1B:30  SchoolNet-Students Infra  36    540 Mbit/s  82      ▂▄▆█  WPA2 802.1X\n        44:D9:E7:0A:1B:31  SchoolNet-Guest   Infra  6     130 Mbit/s  74      ▂▄▆_  WPA2\n        9C:3D:CF:11:22:33  Kinny's iPhone    Infra  11    130 Mbit/s  41      ▂▄__  WPA3\n        F0:9F:C2:AA:BB:CC  xfinitywifi       Infra  1     65 Mbit/s   22      ▂___  --`); return; }
     c.outln(`${c.m.net.iface}: connected to Wired connection 1\n        "Intel Ethernet I219-LM"\n        ethernet (e1000e), ${c.m.net.mac.toUpperCase()}, hw, mtu 1500\n        ip4 default\n        inet4 ${c.m.net.ip}/24\n        route4 192.168.1.0/24 metric 100\n        route4 default via ${c.m.net.gw} metric 100\n\n${c.m.net.wifi}: disconnected\n        "Intel Alder Lake-P PCH CNVi WiFi"\n        wifi (iwlwifi), 3C:A9:F4:21:7B:0E, hw, mtu 1500\n\nlo: connected (externally) to lo\n        "lo"\n        loopback (unknown), 00:00:00:00:00:00, sw, mtu 65536\n\nDNS configuration:\n        servers: ${c.m.net.dns}\n        domains: lan\n        interface: ${c.m.net.iface}`);
   }, { only: LX });
+  // ------------------------------------------------------------------ server administration
+  def('hostnamectl', (c) => {
+    const [sub, val] = c.args.filter((a) => !a.startsWith('-'));
+    if (sub === 'set-hostname' || sub === 'hostname' && val) {
+      if (!val) { c.err('Too few arguments.\n'); return 1; }
+      if (c.user !== 'root') { c.err(`${C.style(['bold', 'red'], '==== AUTHENTICATING FOR org.freedesktop.hostname1.set-static-hostname ====')}\nAuthentication is required to set the statically configured local hostname, as well as the pretty hostname.\nAuthenticating as: Student,,, (student)\nCould not set static hostname: Access denied\n`); return 1; }
+      if (!/^[a-zA-Z0-9][a-zA-Z0-9.-]{0,62}$/.test(val)) { c.err(`Invalid static hostname '${val}'\n`); return 1; }
+      c.m.net.hostname = val;
+      try { c.vfs.writeFile(['etc', 'hostname'], val + '\n', { user: 'root' }); } catch (e) { c.vfs.changed(); }
+      return 0;
+    }
+    if (sub && sub !== 'status') { c.err(`Unknown command verb '${sub}'.\n`); return 1; }
+    const hw = c.m.hw;
+    const id = TX.sha1(c.m.net.mac).slice(0, 32);
+    c.outln(`     Static hostname: ${c.m.net.hostname}\n           Icon name: ${hw.server ? 'computer-vm' : 'computer-laptop'}\n             Chassis: ${hw.server ? 'vm 🖴' : 'laptop 💻'}\n          Machine ID: ${id}\n             Boot ID: ${TX.sha1(id).slice(0, 32)}\n${hw.server ? '      Virtualization: vmware\n' : ''}    Operating System: ${hw.os}\n              Kernel: Linux ${hw.kernel}\n        Architecture: x86-64\n     Hardware Vendor: ${hw.board.split(' ').slice(0, 2).join(' ').replace(/,$/, '')}\n      Hardware Model: ${hw.board.split(' ').slice(2).join(' ') || hw.board}\n    Firmware Version: 6.00`);
+  }, { only: LX });
+
+  // netplan: the Ubuntu Server way to make network settings permanent.
+  function netplanParse(text) {
+    const out = {};
+    let inEth = false, cur = null, ethIndent = -1, ifIndent = -1, inAddr = false;
+    for (const raw of text.split('\n')) {
+      const line = raw.replace(/#.*$/, '');
+      if (!line.trim()) continue;
+      const ind = line.match(/^ */)[0].length;
+      const t = line.trim();
+      if (/^(ethernets|wifis|bridges|bonds):/.test(t)) { inEth = /^ethernets/.test(t); ethIndent = ind; cur = null; continue; }
+      if (inEth && ind <= ethIndent) { inEth = false; cur = null; }
+      if (!inEth) continue;
+      if (cur === null || ind <= ifIndent) {
+        const m = t.match(/^([\w.-]+):\s*$/);
+        if (m) { cur = out[m[1]] = { addrs: [], dhcp: false, gw: null }; ifIndent = ind; inAddr = false; continue; }
+      }
+      if (!cur) continue;
+      let m;
+      if ((m = t.match(/^dhcp4:\s*(\S+)/))) { cur.dhcp = /^(true|yes|on)$/i.test(m[1]); inAddr = false; continue; }
+      if ((m = t.match(/^gateway4:\s*([\d.]+)/))) { cur.gw = m[1]; inAddr = false; continue; }
+      if ((m = t.match(/^addresses:\s*\[(.*)\]/))) { cur.addrs.push(...m[1].split(',').map((v) => v.trim().replace(/['"]/g, '')).filter(Boolean)); inAddr = false; continue; }
+      if (/^addresses:\s*$/.test(t)) { inAddr = true; continue; }
+      if (inAddr && (m = t.match(/^-\s*["']?([\d.]+\/\d+)/))) { cur.addrs.push(m[1]); continue; }
+      if ((m = t.match(/^-?\s*to:\s*["']?(default|0\.0\.0\.0\/0)/))) { cur.wantDefault = true; inAddr = false; continue; }
+      if (cur.wantDefault && (m = t.match(/^via:\s*["']?([\d.]+)/))) { cur.gw = m[1]; cur.wantDefault = false; continue; }
+      if (/^[\w-]+:/.test(t)) inAddr = false;
+    }
+    return out;
+  }
+  def('netplan', async (c) => {
+    const sub = c.args.filter((a) => !a.startsWith('-'))[0];
+    const dir = c.vfs.get(['etc', 'netplan']);
+    const files = dir && dir.t === 'd' ? Object.keys(dir.ch || {}).filter((f) => /\.ya?ml$/.test(f)).sort() : [];
+    const readAll = () => files.map((f) => c.vfs.content(c.vfs.get(['etc', 'netplan', f]))).join('\n');
+    if (sub === 'get') { if (c.user !== 'root') { c.err('Permission denied\n'); return 1; } c.out(readAll()); return 0; }
+    if (sub === 'generate' || sub === 'apply' || sub === 'try') {
+      if (c.user !== 'root') { c.err('Permission denied\n'); return 1; }
+      const text = readAll();
+      if (/\t/.test(text)) { c.err(`/etc/netplan/${files[0]}:1:1: Invalid YAML: tabs are not allowed for indent:\n`); return 78; }
+      const conf = netplanParse(text);
+      if (!/network:/.test(text)) { c.err(`/etc/netplan/${files[0] || '50-cloud-init.yaml'}: Error in network definition: unknown key\n`); return 78; }
+      const L = TX.netLinks(c.m);
+      for (const name of Object.keys(conf)) {
+        if (!L.find((l) => l.name === name)) { c.outln(C.yellow(`WARNING: Cannot find unique matching interface for ${name}`)); continue; }
+        for (const cidr of conf[name].addrs) { const [ip, p] = cidr.split('/'); if (!TX.netHelpers.validIp(ip) || !(+p >= 0 && +p <= 32)) { c.err(`/etc/netplan/${files[0]}: Error in network definition: malformed address '${cidr}', must be X.X.X.X/NN or X:X:X:X:X:X:X:X/NN\n`); return 78; } }
+      }
+      if (sub === 'generate') return 0;
+      if (sub === 'try') { c.outln('Do you want to keep these settings?\n\n\nPress ENTER before the timeout to accept the new configuration\n\n'); await c.readLine('Changes will revert in 120 seconds '); c.outln('Configuration accepted.'); }
+      for (const name of Object.keys(conf)) {
+        const l = L.find((k) => k.name === name);
+        if (!l) continue;
+        const cf = conf[name];
+        l.up = true;
+        l.addrs = (cf.dhcp ? l.addrs.filter((a) => a.dyn) : []).concat(cf.addrs.map((cidr) => ({ ip: cidr.split('/')[0], pfx: +cidr.split('/')[1] })));
+        if (cf.dhcp && !l.addrs.some((a) => a.dyn) && name === c.m.net.iface) l.addrs.unshift({ ip: c.m.net.ip, pfx: 24, dyn: true });
+        if (cf.gw) { c.m.extra.gw = cf.gw; c.m.extra.gwDev = name; }
+      }
+      c.vfs.changed();
+      return 0;
+    }
+    c.outln('usage: /usr/sbin/netplan  [-h] [--debug]  ...\n\nNetwork configuration in YAML\n\nAvailable commands:\n    help      Show this help message\n    apply     Apply current netplan config to running system\n    generate  Generate backend specific configuration files from /etc/netplan/*.yaml\n    get       Get a setting by specifying a nested key\n    try       Try to apply a new netplan config to running system, with automatic rollback');
+    return sub ? 1 : 0;
+  }, { only: LX });
+
   def('ufw', (c) => {
     if (c.user !== 'root') return c.fail('ERROR: You need to be root to run this script');
     c.outln('Status: active\n\nTo                         Action      From\n--                         ------      ----\n22/tcp                     ALLOW       Anywhere\n80/tcp                     ALLOW       Anywhere\n22/tcp (v6)                ALLOW       Anywhere (v6)\n80/tcp (v6)                ALLOW       Anywhere (v6)');
@@ -7582,12 +7786,13 @@ export EDITOR=nano
     let [user, host] = target.includes('@') ? target.split('@') : [c.user === 'root' ? 'root' : 'student', target];
     const ip = TX.resolve(host);
     if (!ip) { c.err(`ssh: Could not resolve hostname ${host}: ${c.m.kind === 'mac' ? 'nodename nor servname provided, or not known' : 'Name or service not known'}\n`); return 255; }
-    const kinds = { '192.168.1.42': 'linux', '192.168.1.57': 'mac', '192.168.1.105': 'windows' };
-    const kind = kinds[ip];
+    const kinds = { '192.168.1.42': 'linux', '192.168.1.57': 'mac', '192.168.1.105': 'windows', '192.168.1.50': 'server' };
+    let kind = kinds[ip];
+    if (!kind && TX.app.machines.server && TX.netLinks(TX.app.machines.server).some((l) => l.up && l.addrs.some((a) => a.ip === ip))) kind = 'server';
     await c.sleep(300);
     if (!kind) { await c.sleep(1500); c.err(`ssh: connect to host ${host} port 22: ${ip.startsWith('192') ? 'Connection refused' : 'Connection timed out'}\n`); return 255; }
     if (kind === 'windows') { c.err(`ssh: connect to host ${host} port 22: Connection refused\n${C.dim('(the OpenSSH Server service is stopped on DESKTOP-LAB42)')}\n`); return 255; }
-    if (kind === 'linux') { const svc = TX.app.machine('linux').services.find((s) => s.name === 'ssh'); if (svc && !svc.active) { c.err(`ssh: connect to host ${host} port 22: Connection refused\n`); return 255; } }
+    if (kind === 'linux' || kind === 'server') { const svc = TX.app.machine(kind).services.find((s) => s.name === 'ssh'); if (svc && !svc.active) { c.err(`ssh: connect to host ${host} port 22: Connection refused\n`); return 255; } }
     const known = c.sh.session.knownHosts = c.sh.session.knownHosts || new Set();
     if (!known.has(host)) {
       c.outln(`The authenticity of host '${host} (${ip})' can't be established.\nED25519 key fingerprint is SHA256:${TX.b64encode(TX.sha256(host)).slice(0, 43)}.\nThis key is not known by any other names.`);
@@ -7762,17 +7967,22 @@ export EDITOR=nano
         if (c.user !== 'root') { c.err('Reading package lists... Done\nE: Could not open lock file /var/lib/apt/lists/lock - open (13: Permission denied)\nE: Unable to lock directory /var/lib/apt/lists/\n'); return 100; }
         const repos = ['http://archive.ubuntu.com/ubuntu noble InRelease', 'http://archive.ubuntu.com/ubuntu noble-updates InRelease [126 kB]', 'http://security.ubuntu.com/ubuntu noble-security InRelease [126 kB]', 'http://archive.ubuntu.com/ubuntu noble-backports InRelease [126 kB]', 'http://archive.ubuntu.com/ubuntu noble-updates/main amd64 Packages [541 kB]', 'http://security.ubuntu.com/ubuntu noble-security/main amd64 Packages [372 kB]'];
         for (let i = 0; i < repos.length; i++) { await c.sleep(TX.randInt(150, 500)); c.outln((i === 0 ? 'Hit:' : 'Get:') + (i + 1) + ' ' + repos[i]); }
-        c.outln(`Fetched 1,291 kB in 2s (${TX.randInt(500, 900)} kB/s)\nReading package lists... Done\nBuilding dependency tree... Done\nReading state information... Done\n12 packages can be upgraded. Run 'apt list --upgradable' to see them.`);
+        const x = c.m.extra || (c.m.extra = {});
+        c.outln(`Fetched 1,291 kB in 2s (${TX.randInt(500, 900)} kB/s)\nReading package lists... Done\nBuilding dependency tree... Done\nReading state information... Done\n${x.aptUpgraded ? 'All packages are up to date.' : "12 packages can be upgraded. Run 'apt list --upgradable' to see them."}`);
+        x.aptUpdated = Date.now(); c.vfs.changed();
         return 0;
       }
       case 'upgrade': case 'full-upgrade': case 'dist-upgrade': {
         if (c.user !== 'root') { c.err('E: Could not open lock file /var/lib/dpkg/lock-frontend - open (13: Permission denied)\nE: Unable to acquire the dpkg frontend lock (/var/lib/dpkg/lock-frontend), are you root?\n'); return 100; }
-        const up = ['firefox', 'libssl3t64', 'openssl', 'linux-firmware', 'python3.12', 'snapd', 'tzdata', 'vim-common', 'curl', 'libcurl4t64', 'git', 'git-man'];
+        const x = c.m.extra || (c.m.extra = {});
+        if (x.aptUpgraded) { c.outln('Reading package lists... Done\nBuilding dependency tree... Done\nReading state information... Done\nCalculating upgrade... Done\n0 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.'); return 0; }
+        const up = c.m.hw.server ? ['openssh-server', 'openssh-client', 'libssl3t64', 'openssl', 'linux-firmware', 'python3.12', 'snapd', 'tzdata', 'vim-common', 'curl', 'libcurl4t64', 'sudo'] : ['firefox', 'libssl3t64', 'openssl', 'linux-firmware', 'python3.12', 'snapd', 'tzdata', 'vim-common', 'curl', 'libcurl4t64', 'git', 'git-man'];
         c.outln(`Reading package lists... Done\nBuilding dependency tree... Done\nReading state information... Done\nCalculating upgrade... Done\nThe following packages will be upgraded:\n  ${up.join(' ')}\n12 upgraded, 0 newly installed, 0 to remove and 0 not upgraded.\nNeed to get 312 MB of archives.\nAfter this operation, 4,112 kB of additional disk space will be used.`);
         const ans = c.args.includes('-y') ? 'y' : await c.readLine('Do you want to continue? [Y/n] ');
         if (/^n/i.test(ans)) { c.outln('Abort.'); return 1; }
         for (const p of up) { await c.sleep(180); c.outln(`Unpacking ${p} ... Setting up ${p} ...`); }
         c.outln('Processing triggers for libc-bin (2.39-0ubuntu8.3) ...');
+        x.aptUpgraded = Date.now(); c.vfs.changed();
         return 0;
       }
       case 'install': case 'reinstall': return aptInstall(c, args.slice(1), false);
@@ -7782,6 +7992,7 @@ export EDITOR=nano
         c.outln('Listing... Done');
         const inst = c.args.includes('--installed');
         const up = c.args.includes('--upgradable');
+        if (up && c.m.extra && c.m.extra.aptUpgraded) return 0;
         if (up) { ['firefox', 'openssl', 'git', 'curl'].forEach((p) => c.outln(`${C.green(p)}/noble-updates 2.0.1 amd64 [upgradable from: 2.0.0]`)); return 0; }
         Object.keys(TX.PKGS).filter((p) => !inst || c.m.installed.has(p)).forEach((p) => c.outln(`${C.green(p)}/noble,now ${TX.PKGS[p].ver} amd64${c.m.installed.has(p) ? ' [installed]' : ''}`));
         return 0;
@@ -7908,7 +8119,7 @@ export EDITOR=nano
   def('reset-machine', async (c) => {
     const ans = await c.readLine(C.yellow('Reset this pretend computer to factory settings? All your files will be lost. [y/N] '));
     if (!/^y/i.test(ans)) { c.outln('Cancelled.'); return 1; }
-    TX.app.resetMachine(c.m.kind);
+    TX.app.resetMachine(c.m.key || c.m.kind);
     return 0;
   });
   def('tput', (c) => { const a = c.args[0]; if (a === 'cols') c.outln(String(c.term.cols)); else if (a === 'lines') c.outln(String(c.term.rows)); else if (a === 'clear') c.term.clear(); else if (a === 'bold') c.out('\x1b[1m'); else if (a === 'sgr0') c.out('\x1b[0m'); else if (a === 'setaf') c.out('\x1b[3' + (c.args[1] || '7') + 'm'); });
@@ -15714,19 +15925,20 @@ export EDITOR=nano
     if (has('--create', '-C')) {
       if (needRoot()) return 1;
       const name = devName(opt('--create', '-C'));
-      const level = parseInt(String(opt('--level', '-l') || '').replace(/^raid/, ''), 10);
+      const lvRaw = String(opt('--level', '-l') || '').toLowerCase().replace(/^raid/, '');
+      const level = lvRaw === 'mirror' ? 1 : lvRaw === 'stripe' ? 0 : parseInt(lvRaw, 10);
       const n = parseInt(opt('--raid-devices', '-n'), 10);
       const devs = a.filter((x) => /^\/dev\/sd[a-z]+$/.test(x)).map(devName);
       if (!/^md\d+$/.test(name)) { c.err('mdadm: an md device must be given in this mode (like /dev/md0)\n'); return 2; }
       if (A[name]) { c.err(`mdadm: /dev/${name} is already in use.\n`); return 1; }
-      if (![0, 1, 5].includes(level)) { c.err('mdadm: a RAID level is needed to create an array: --level=0 (stripe), 1 (mirror) or 5 (parity).\n'); return 2; }
+      if (![0, 1, 5].includes(level)) { c.err((lvRaw ? `mdadm: invalid raid level: ${opt('--level', '-l')}\n` : 'mdadm: a RAID level is needed to create an array.\n') + C.dim('(this lab supports --level=0 (stripe), 1 (mirror) or 5 (parity))') + '\n'); return 2; }
       if (!n || n !== devs.length) { c.err(`mdadm: You have listed ${devs.length} devices but --raid-devices=${n || '?'}. They must match.\n`); return 2; }
       if (level === 5 && n < 3) { c.err('mdadm: at least 3 raid-devices needed for level 5\n' + C.dim('(RAID 5 stores parity across 3+ disks. This lab has two spare disks, so try RAID 1 or RAID 0.)') + '\n'); return 2; }
       if (n < 2) { c.err(`mdadm: at least 2 raid-devices needed for level ${level}\n`); return 2; }
       for (const d of devs) {
         const disk = c.m.disks.find((x) => x.dev === d);
         if (!disk) { c.err(`mdadm: cannot open /dev/${d}: No such file or directory\n`); return 1; }
-        if (!disk.lab) { c.err(`mdadm: cannot open /dev/${d}: Device or resource busy\n` + C.dim(`(/dev/${d} holds this computer's files! Use the blank lab disks /dev/sdc and /dev/sdd.)`) + '\n'); return 1; }
+        if (!disk.lab) { c.err(`mdadm: cannot open /dev/${d}: Device or resource busy\n` + C.dim(`(/dev/${d} holds this computer's files! Use the blank lab disks ${c.m.disks.filter((x) => x.lab).map((x) => '/dev/' + x.dev).join(' and ')}.)`) + '\n'); return 1; }
         if (Object.values(A).some((r) => r.devices.some((x) => x.dev === d))) { c.err(`mdadm: /dev/${d} is already part of an array.\n`); return 1; }
       }
       if (level === 1) {
@@ -15808,7 +16020,7 @@ export EDITOR=nano
     const out = [];
     lines.forEach((l) => {
       out.push(l);
-      const m = /^(sd[cd])\s/.exec(l);
+      const m = /^(sd[a-z]+)\s/.exec(l);
       if (m && !c.args.includes('-f')) A.filter((a) => a.devices.some((d) => d.dev === m[1] && d.state !== 'faulty')).forEach((a, i) => out.push(`└─${a.name}`.padEnd(m[1].length + 5) + `   9:${i}    0 ${human(blocks(a) * 1024).padStart(5)}  0 raid${a.level} ${a.mount || ''}`));
     });
     c.out(out.join('\n'));
@@ -16022,6 +16234,150 @@ export EDITOR=nano
   // camcontrol / gpart / format: show the lab disks too
   const camOrig = cmds.camcontrol;
   cmds.camcontrol = Object.assign({}, camOrig, { fn: (c) => { camOrig.fn(c); c.outln('<WDC WD10EZEX-00BBHA0 01.01A01>      at scbus1 target 0 lun 0 (pass2,ada1)\n<WDC WD10EZEX-00BBHA0 01.01A01>      at scbus2 target 0 lun 0 (pass3,ada2)'); } });
+})();
+
+// ---- server.js ----
+/* TerminalEX — the Git Bash "Server Provisioning Test".
+ * A fresh Ubuntu Server (srv-test, 192.168.1.50) that students reach with ssh from Git Bash and set up in 30 minutes:
+ * versions, updates, hostname, IP addresses, RAID 1, processes, a rogue process, a user. No hints: this machine
+ * strips the simulator's grey "(tip ...)" asides, and the test panel has no hint or answer buttons.
+ * The checks read the server's real state (or commands typed ON the server from a Git Bash tab). */
+(function () {
+  'use strict';
+  const TX = window.TX;
+  const G = TX.gb, M = TX.mb;
+
+  const SERVER_PROCS = () => TX.mkProcs([
+    { pid: 1, name: 'systemd', cmd: '/sbin/init', rss: 12800, vsz: 167000 },
+    { pid: 2, name: 'kthreadd', cmd: '[kthreadd]', rss: 0, vsz: 0 },
+    { pid: 298, name: 'systemd-journald', cmd: '/usr/lib/systemd/systemd-journald', rss: 18000, vsz: 49000 },
+    { pid: 341, name: 'multipathd', cmd: '/sbin/multipathd -d -s', rss: 27000, vsz: 280000 },
+    { pid: 355, name: 'systemd-udevd', cmd: '/usr/lib/systemd/systemd-udevd', rss: 7000, vsz: 25000 },
+    { pid: 590, name: 'systemd-networkd', cmd: '/usr/lib/systemd/systemd-networkd', user: 'systemd+', rss: 8800, vsz: 18000 },
+    { pid: 601, name: 'systemd-resolved', cmd: '/usr/lib/systemd/systemd-resolved', user: 'systemd+', rss: 13000, vsz: 25000 },
+    { pid: 702, name: 'cron', cmd: '/usr/sbin/cron -f -P', rss: 2800, vsz: 9000 },
+    { pid: 731, name: 'sshd', cmd: 'sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups', rss: 8000, vsz: 15000 },
+    { pid: 760, name: 'rsyslogd', cmd: '/usr/sbin/rsyslogd -n -iNONE', user: 'syslog', rss: 5000, vsz: 222000 },
+    { pid: 788, name: 'snapd', cmd: '/usr/lib/snapd/snapd', rss: 31000, vsz: 1500000 },
+    { pid: 802, name: 'unattended-upgr', cmd: '/usr/bin/python3 /usr/share/unattended-upgrades/unattended-upgrade-shutdown --wait-for-signal', rss: 22000, vsz: 110000 },
+    { pid: 1337, name: 'xmrig', cmd: '/tmp/.cache/xmrig -o pool.minexmr.com:443 -u 4AbC...miner --donate-level 1', user: 'www-data', rss: 2400000, vsz: 2900000, cpu: 97.4, hog: 97, threads: 4, stat: 'Rl', start: '03:17' },
+    { pid: 1801, name: 'agetty', cmd: '/sbin/agetty -o -p -- \\u --noclear - linux', rss: 2000, vsz: 6000, tty: 'tty1' },
+  ]);
+  const SERVER_SERVICES = () => [
+    { name: 'ssh', desc: 'OpenBSD Secure Shell server', active: true, enabled: true, pid: 731 },
+    { name: 'cron', desc: 'Regular background program processing daemon', active: true, enabled: true, pid: 702 },
+    { name: 'systemd-networkd', desc: 'Network Configuration', active: true, enabled: true, pid: 590 },
+    { name: 'rsyslog', desc: 'System Logging Service', active: true, enabled: true, pid: 760 },
+    { name: 'snapd', desc: 'Snap Daemon', active: true, enabled: true, pid: 788 },
+    { name: 'mdmonitor', desc: 'MD array monitor', active: false, enabled: true },
+    { name: 'ufw', desc: 'Uncomplicated firewall', active: false, enabled: false },
+  ];
+  function buildServer() {
+    const spec = {
+      bin: { $link: '/usr/bin', $tgt: ['usr', 'bin'] },
+      sbin: { $link: '/usr/sbin', $tgt: ['usr', 'sbin'] },
+      lib: { $link: '/usr/lib', $tgt: ['usr', 'lib'] },
+      boot: { 'vmlinuz-6.8.0-31-generic': { $size: 14928264 }, 'initrd.img-6.8.0-31-generic': { $size: 68301120 }, grub: { 'grub.cfg': '# GRUB2 config (generated)\nset default="0"\nset timeout=0\n' }, efi: {} },
+      dev: { null: '', zero: '', random: '', sda: '', sda1: '', sda2: '', sda3: '', sdb: '', sdc: '', tty: '' },
+      etc: {
+        hostname: 'srv-test\n',
+        hosts: '127.0.0.1\tlocalhost\n127.0.1.1\tsrv-test\n\n# The following lines are desirable for IPv6 capable hosts\n::1     ip6-localhost ip6-loopback\n',
+        passwd: 'root:x:0:0:root:/root:/bin/bash\ndaemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin\nbin:x:2:2:bin:/bin:/usr/sbin/nologin\nwww-data:x:33:33:www-data:/var/www:/usr/sbin/nologin\nsyslog:x:104:110::/home/syslog:/usr/sbin/nologin\nsshd:x:106:65534::/run/sshd:/usr/sbin/nologin\nstudent:x:1000:1000:Student:/home/student:/bin/bash\n',
+        group: 'root:x:0:\nadm:x:4:syslog,student\nsudo:x:27:student\nwww-data:x:33:\nstudent:x:1000:\n',
+        shadow: { $file: 'root:*:19800:0:99999:7:::\nstudent:$y$j9T$Q1w...:19900:0:99999:7:::\n', $mode: 0o640 },
+        'os-release': 'PRETTY_NAME="Ubuntu 24.04 LTS"\nNAME="Ubuntu"\nVERSION_ID="24.04"\nVERSION="24.04 LTS (Noble Numbat)"\nVERSION_CODENAME=noble\nID=ubuntu\nID_LIKE=debian\nHOME_URL="https://www.ubuntu.com/"\n',
+        issue: 'Ubuntu 24.04 LTS \\n \\l\n\n',
+        fstab: '# <file system> <mount point> <type> <options> <dump> <pass>\nUUID=7d2e4f10-3b6a-4e9c-8a51-2c0f9b3d6e71 /          ext4  defaults 0 1\nUUID=a91c0e3d-1f5b-4c22-9e0a-6f8d2b7c1e44 /boot      ext4  defaults 0 2\nUUID=3A1F-77C2  /boot/efi  vfat  umask=0077 0 1\n',
+        'resolv.conf': 'nameserver 127.0.0.53\noptions edns0 trust-ad\nsearch lan\n',
+        shells: '/bin/sh\n/bin/bash\n/usr/bin/bash\n',
+        timezone: 'Etc/UTC\n',
+        mdadm: { 'mdadm.conf': '# mdadm.conf\n#\n# !NB! Run update-initramfs -u after updating this file.\n\nHOMEHOST <system>\nMAILADDR root\n\n# definitions of existing MD arrays\n' },
+        netplan: { '50-cloud-init.yaml': { $file: '# This file is generated from information provided by the datasource.\nnetwork:\n  version: 2\n  ethernets:\n    ens33:\n      dhcp4: true\n', $mode: 0o600 } },
+        ssh: { sshd_config: 'Port 22\nPermitRootLogin prohibit-password\nPasswordAuthentication yes\n' },
+        apt: { 'sources.list': '# Ubuntu sources have moved to /etc/apt/sources.list.d/ubuntu.sources\n' },
+      },
+      home: { student: { $uid: 'student', $mode: 0o750, '.bashrc': "# ~/.bashrc\nalias ll='ls -alF'\nexport EDITOR=nano\n", '.profile': '# ~/.profile\n' } },
+      mnt: {}, opt: {}, srv: {}, run: {}, sys: {}, media: {},
+      proc: { cpuinfo: { $gen: 'cpuinfo' }, meminfo: { $gen: 'meminfo' }, uptime: { $gen: 'uptime' }, version: { $gen: 'version' }, loadavg: { $gen: 'loadavg' }, mdstat: { $gen: 'mdstat' } },
+      root: { $mode: 0o700, '.bashrc': '# root bashrc\n' },
+      tmp: { $mode: 0o777, '.cache': { $uid: 'www-data', xmrig: { $size: 6291456, $uid: 'www-data', $mode: 0o755 }, 'config.json': { $file: '{ "pools": [ { "url": "pool.minexmr.com:443" } ] }\n', $uid: 'www-data' } } },
+      usr: { bin: {}, sbin: {}, lib: {}, local: { bin: {}, share: {} }, share: {} },
+      var: {
+        log: {
+          syslog: { $file: '', $gen: 'syslog', $mode: 0o640, $uid: 'syslog' },
+          'auth.log': { $file: '', $mode: 0o640, $uid: 'syslog' },
+          'dpkg.log': 'startup packages configure\n',
+        },
+        www: { html: { 'index.html': '<!DOCTYPE html>\n<html><body><h1>srv-test</h1></body></html>\n' } },
+        tmp: {}, cache: {}, lib: {},
+      },
+    };
+    return TX.build(spec, '');
+  }
+
+
+  TX.defineMachine('server', {
+    as: 'linux', // every Linux command works here
+    noHints: true,
+    build: buildServer, procs: SERVER_PROCS, services: SERVER_SERVICES, users: ['root', 'student'],
+    installed: ['curl', 'nano', 'vim', 'wget', 'python3', 'git'], home: ['home', 'student'], ci: false,
+    net: { hostname: 'srv-test', ip: '192.168.1.50', mac: '00:0c:29:8a:3c:11', gw: '192.168.1.1', dns: '192.168.1.1', iface: 'ens33', iface2: 'ens34', mac2: '00:0c:29:8a:3c:1b', ip6: 'fe80::20c:29ff:fe8a:3c11' },
+    hw: { cpu: 'Intel(R) Xeon(R) Silver 4314 CPU @ 2.40GHz', cores: 4, threads: 4, mhz: 2394, memTotal: 8 * 1024 * 1024, swap: 4 * 1024 * 1024, gpu: 'VMware SVGA II Adapter', board: 'VMware, Inc. VMware Virtual Platform', kernel: '6.8.0-31-generic', os: 'Ubuntu 24.04 LTS', codename: 'noble', server: true },
+    disks: [
+      { dev: 'sda', model: 'VMware Virtual S', size: G(40), type: 'disk', tran: 'spi', rota: 1, serial: '6000c29a1b2c3d4e',
+        parts: [
+          { dev: 'sda1', size: G(1), fs: 'vfat', mount: '/boot/efi', used: M(6.1), label: '', uuid: '3A1F-77C2', type: 'EFI System' },
+          { dev: 'sda2', size: G(2), fs: 'ext4', mount: '/boot', used: M(190), uuid: 'a91c0e3d-1f5b-4c22-9e0a-6f8d2b7c1e44', type: 'Linux filesystem' },
+          { dev: 'sda3', size: G(37), fs: 'ext4', mount: '/', used: G(6.8), uuid: '7d2e4f10-3b6a-4e9c-8a51-2c0f9b3d6e71', type: 'Linux filesystem' },
+        ] },
+      { dev: 'sdb', model: 'VMware Virtual S', size: G(20), type: 'disk', tran: 'spi', rota: 1, serial: '6000c29f5e6d7c8b', lab: true, parts: [] },
+      { dev: 'sdc', model: 'VMware Virtual S', size: G(20), type: 'disk', tran: 'spi', rota: 1, serial: '6000c2913a4b5c6d', lab: true, parts: [] },
+    ],
+    // Linux generators (incl. /proc/mdstat from storage.js) with this server's own CPU, memory and kernel.
+    // Reading /proc/mdstat while an array exists counts as "checking the RAID".
+    gens: (m) => {
+      const g = TX.MACHINE_KINDS.linux.gens(m);
+      const own = TX.machineGens('server', m);
+      ['cpuinfo', 'meminfo', 'version', 'syslog'].forEach((k) => { g[k] = own[k]; });
+      const md = g.mdstat;
+      g.mdstat = () => { if (m.extra && m.extra.md && Object.keys(m.extra.md).length) m.extra.raidViewed = Date.now(); return md(); };
+      return g;
+    },
+  });
+  // mdadm --detail on the server also counts as checking the RAID.
+  const mdOrig = TX.posixCmds.mdadm;
+  TX.posixCmds.mdadm = Object.assign({}, mdOrig, { fn: async (c) => {
+    const r = await mdOrig.fn(c);
+    if (c.m.key === 'server' && !r && c.args.some((a) => a === '--detail' || a === '-D') && c.m.extra.md && Object.keys(c.m.extra.md).length) c.m.extra.raidViewed = Date.now();
+    if (c.m.key === 'server' && !r && c.args.some((a) => a === '--create' || a === '-C')) c.m.extra.raidViewed = 0;
+    return r;
+  } });
+
+  // ------------------------------------------------------------------ the test
+  const T = {
+    ran: (t, re) => t.log.some((c) => re.test(c)),
+    addr: (t, name, ip, pfx) => { const l = TX.netLinks(t.m).find((k) => k.name === name); return !!l && l.up && l.addrs.some((a) => a.ip === ip && a.pfx === pfx); },
+    md0: (t) => (t.x.md || {}).md0,
+  };
+  TX.serverTest = {
+    title: 'Server Provisioning Test',
+    minutes: 30,
+    list: [
+      { id: 't-ssh', title: 'Connect to the server', text: 'From this Git Bash window, open a remote shell on the new server srv-test (192.168.1.50). Account: student, password: student.', check: (t) => t.log.includes('#login') },
+      { id: 't-ver', title: 'Check the versions', text: 'Find out which Ubuntu release the server runs AND which Linux kernel version it uses.', check: (t) => T.ran(t, /lsb_release|os-release|\/etc\/issue|hostnamectl|neofetch/) && T.ran(t, /uname\s+(-\w*[ar]|--all|--kernel-release)|hostnamectl|\/proc\/version/) },
+      { id: 't-update', title: 'Refresh the package lists', text: 'Download the latest list of available software packages.', check: (t) => !!t.x.aptUpdated },
+      { id: 't-upgrade', title: 'Install all updates', text: 'Upgrade every installed package to its newest version.', check: (t) => !!t.x.aptUpgraded },
+      { id: 't-host', title: 'Name the server', text: 'This machine is going to be a web server. Change its hostname to web01.', check: (t) => t.m.net.hostname === 'web01' },
+      { id: 't-ip1', title: 'Add a static IP address', text: 'Give the server\'s main wired network interface (the one that is already connected) a second, static address: 192.168.1.60 with a /24 subnet.', check: (t) => T.addr(t, t.m.net.iface, '192.168.1.60', 24) },
+      { id: 't-ip2', title: 'Second network card', text: 'The server has a second network card that is switched off. Turn it on and give it the address 10.10.0.5/24.', check: (t) => T.addr(t, t.m.net.iface2, '10.10.0.5', 24) },
+      { id: 't-disks', title: 'Find the disks', text: 'List every disk and partition in the server. Two of the disks are brand new and empty.', check: (t) => T.ran(t, /\blsblk\b|fdisk\s+-l|\bblkid\b|\blshw\b|parted\s+-l/) },
+      { id: 't-raid', title: 'Build a RAID 1 mirror', text: 'Combine the two empty disks into a RAID 1 (mirror) array named /dev/md0, so the data survives if one disk dies.', check: (t) => { const r = T.md0(t); return !!r && r.level === 1 && r.devices.map((d) => d.dev).sort().join(',') === 'sdb,sdc'; } },
+      { id: 't-raidck', title: 'Check the RAID', text: 'Show the status of your new array and confirm both disks are in it.', check: (t) => !!T.md0(t) && !!t.x.raidViewed },
+      { id: 't-ps', title: 'See every process', text: 'List every process running on the server, from all users, not just your own.', check: (t) => T.ran(t, /\bps\s+(.*\s)?-?(aux|axu|ax|-e|-A|-ef|-eF|-ely)\b|\bps\s+-e|^\s*(sudo\s+)?(top|htop|pstree)\b/) },
+      { id: 't-kill', title: 'Stop the intruder', text: 'Something on this server is using almost all of the CPU. Find it and stop it.', check: (t) => !t.m.procs.some((p) => p.name === 'xmrig') },
+      { id: 't-user', title: 'Create an admin account', text: 'Create a new user account named webadmin that has its own home directory.', check: (t) => t.m.users.includes('webadmin') && !!t.vfs.get(['home', 'webadmin']) },
+    ],
+  };
 })();
 
 // ---- lang.js ----
@@ -16884,6 +17240,9 @@ export EDITOR=nano
 
   // [name, summary, synopsis, description, options[[flag, desc]], examples[[cmd, desc]]]
   const MAN = [
+    ['mdadm', 'manage MD devices aka Linux Software RAID', 'mdadm [mode] <raiddevice> [options] <component-devices>', 'RAID devices are virtual devices created from two or more real block devices. This allows multiple devices (typically disk drives or partitions thereof) to be combined into a single device to hold (for example) a single filesystem. RAID 0 stripes data (fast, no redundancy), RAID 1 mirrors it (survives one disk failing), RAID 5/6 use parity. Most mdadm actions need root.', [['-C, --create', 'create a new array'], ['-l, --level=', 'RAID level: linear, 0, 1, 4, 5, 6, 10'], ['-n, --raid-devices=', 'number of active devices in the array'], ['-D, --detail', 'print details of one or more md devices'], ['-E, --examine', 'print the md superblock on a component device'], ['-S, --stop', 'deactivate an array'], ['-R, --run', 'start the array without asking for confirmation']], [['cat /proc/mdstat', 'quick status of every array'], ['sudo mdadm --detail /dev/md0', 'full details of md0']]],
+    ['hostnamectl', 'Control the system hostname', 'hostnamectl [OPTIONS...] {COMMAND}', 'Query and change the system hostname and related settings. With no command, shows the current hostname, operating system and kernel. Changing the hostname needs root.', [['status', 'show current system hostname and related information'], ['set-hostname NAME', 'set the system hostname to NAME']], [['hostnamectl', 'show host information']]],
+    ['netplan', 'YAML network configuration abstraction for various backends', 'netplan [--debug] COMMAND', 'netplan reads YAML files in /etc/netplan/ and applies them, so network settings survive a reboot. Under network: → ethernets: → <interface>: you can set dhcp4: true/false and addresses: [ x.x.x.x/NN ]. YAML uses spaces for indentation, never tabs.', [['apply', 'apply the current netplan config to the running system'], ['try', 'apply, then roll back unless you confirm'], ['generate', 'check the YAML and generate backend config'], ['get', 'print the merged configuration']], [['sudo netplan apply', 'apply /etc/netplan/*.yaml']]],
     ['ls', 'list directory contents', 'ls [OPTION]... [FILE]...', 'List information about the FILEs (the current directory by default). Entries are sorted alphabetically.', [['-a, --all', 'do not ignore entries starting with .'], ['-l', 'use a long listing format (permissions, owner, size, date)'], ['-h', 'with -l, print sizes like 1K 234M 2G'], ['-R', 'list subdirectories recursively'], ['-t', 'sort by time, newest first'], ['-S', 'sort by file size, largest first'], ['-r', 'reverse order while sorting'], ['-1', 'list one file per line'], ['-d', 'list directories themselves, not their contents'], ['-F', 'append indicator (one of */=>@|) to entries']], [['ls -la', 'show everything, including hidden files, in long format'], ['ls -lh ~/Downloads', 'human-readable sizes'], ['ls *.txt', 'only files ending in .txt']]],
     ['cd', 'change the working directory', 'cd [DIR]', 'Change the current directory to DIR. With no DIR, go to your home directory. "cd -" returns to the previous directory. ".." means the parent directory and "~" means your home directory.', [], [['cd Documents', 'go into Documents'], ['cd ..', 'go up one level'], ['cd ~', 'go home'], ['cd /', 'go to the root of the filesystem'], ['cd -', 'jump back to where you were']]],
     ['pwd', 'print name of current/working directory', 'pwd', 'Print the full filename of the current working directory.', [], [['pwd', 'where am I?']]],
@@ -17917,6 +18276,9 @@ export EDITOR=nano
   add('sys', 'host', 'Computer name', '', {
     bash: 'hostname', zsh: 'hostname', freebsd: 'hostname', solaris: 'hostname', unix: '!V7 had no hostname: the computer was not on a network.', cmd: 'hostname', powershell: '$env:COMPUTERNAME', dos: '!DOS PCs had no network name (unless you added network software).',
   }, 'hostname');
+  add('sys', 'sethost', 'Rename the computer', 'Servers get names that say what they do (web01, db02). Changing it needs the administrator.', {
+    bash: { c: 'sudo hostnamectl set-hostname lab-pc\nhostname', input: ['student'], n: 'hostnamectl with no arguments shows the name, OS and kernel. sudo hostname NAME also works until the next reboot.' }, zsh: { c: 'sudo scutil --set HostName lab-pc', run: false }, freebsd: { c: 'sysrc hostname=lab-pc', run: false, n: 'Saved in /etc/rc.conf; hostname lab-pc changes it right now.' }, solaris: { c: 'hostname lab-pc', run: false, n: 'Permanent: svccfg -s system/identity:node setprop config/nodename = lab-pc' }, unix: '!V7 had no hostname: the computer was not on a network.', cmd: { c: 'netdom renamecomputer %COMPUTERNAME% /newname:lab-pc', run: false, n: 'Takes effect after a restart.' }, powershell: { c: 'Rename-Computer -NewName lab-pc', run: false, n: 'Takes effect after a restart.' }, dos: '!DOS PCs had no network name.',
+  }, 'hostname rename computer name hostnamectl');
   add('sys', 'whoami', 'Who am I logged in as?', '', {
     bash: 'whoami', zsh: 'whoami', freebsd: 'whoami', solaris: 'whoami', unix: 'who am i', cmd: 'whoami', powershell: 'whoami', dos: '!Nobody logged in to DOS: one computer, one person, no passwords.',
   }, 'user');
@@ -17968,6 +18330,15 @@ export EDITOR=nano
   add('net', 'ip', 'My IP address', '', {
     bash: 'ip addr', zsh: 'ifconfig en0', freebsd: 'ifconfig em0', solaris: 'ipadm show-addr', unix: '!No network: V7 talked to other computers by phone line with uucp.', cmd: 'ipconfig', powershell: 'Get-NetIPAddress', dos: '!No networking built in.',
   }, 'ipconfig ifconfig address');
+  add('net', 'ipadd', 'Add an IP address to a network card', 'A server often needs a fixed (static) address so other computers can always find it. One card can have several addresses.', {
+    bash: { c: 'sudo ip addr add 192.168.1.99/24 dev enp0s3\nip -br addr', input: ['student'], n: 'Find the card name first with ip addr. /24 means the subnet mask 255.255.255.0. Remove it with ip addr del.' }, zsh: { c: 'sudo ifconfig en0 alias 192.168.1.99 255.255.255.0', run: false }, freebsd: { c: 'ifconfig em0 alias 192.168.1.99/24', run: false }, solaris: { c: 'ipadm create-addr -T static -a 192.168.1.99/24 net0/v4b', run: false }, unix: '!No network.', cmd: { c: 'netsh interface ip add address "Ethernet" 192.168.1.99 255.255.255.0', run: false }, powershell: { c: 'New-NetIPAddress -InterfaceAlias Ethernet -IPAddress 192.168.1.99 -PrefixLength 24', run: false }, dos: '!No networking built in.',
+  }, 'static ip address add subnet');
+  add('net', 'ifup', 'Turn a network card on or off', 'A card that is DOWN cannot send anything, even with an address.', {
+    bash: { c: 'ip -br link\nsudo ip link set wlp2s0 down\nip -br link', input: ['student'], n: 'up turns it on, down turns it off. ip link shows UP or DOWN for each card.' }, zsh: { c: 'sudo ifconfig en0 down', run: false }, freebsd: { c: 'ifconfig em0 up', run: false }, solaris: { c: 'ipadm enable-if -t net0', run: false }, unix: '!No network.', cmd: { c: 'netsh interface set interface "Ethernet" enable', run: false }, powershell: { c: 'Enable-NetAdapter -Name Ethernet', run: false }, dos: '!No networking built in.',
+  }, 'interface up down enable disable link nic');
+  add('net', 'netplan', 'Make network settings permanent', 'Settings made with ip disappear at reboot. Ubuntu Server keeps them in YAML files that netplan applies.', {
+    bash: { c: 'sudo nano /etc/netplan/50-cloud-init.yaml\nsudo netplan apply', run: false, n: 'Under ethernets: → the card name: use  addresses: [192.168.1.99/24]  or  dhcp4: true. Indent with spaces, never tabs.' }, zsh: { c: 'networksetup -setmanual Ethernet 192.168.1.99 255.255.255.0 192.168.1.1', run: false }, freebsd: { c: 'sysrc ifconfig_em0="inet 192.168.1.99/24"', run: false }, solaris: { c: 'ipadm create-addr -T static -a 192.168.1.99/24 net0/v4', run: false, n: 'ipadm settings are permanent unless you add -t.' }, unix: '!No network.', cmd: { c: 'netsh interface ip set address "Ethernet" static 192.168.1.99 255.255.255.0 192.168.1.1', run: false }, powershell: { c: 'New-NetIPAddress -InterfaceAlias Ethernet -IPAddress 192.168.1.99 -PrefixLength 24 -DefaultGateway 192.168.1.1', run: false }, dos: '!No networking built in.',
+  }, 'netplan yaml permanent static');
   add('net', 'ping', 'Is a computer reachable?', 'ping sends tiny "are you there?" packets and times the reply.', {
     bash: 'ping -c 3 google.com', zsh: 'ping -c 3 google.com', freebsd: 'ping -c 3 google.com', solaris: { c: 'ping google.com', n: 'Solaris ping just says "google.com is alive". ping -s shows timings.' }, unix: '!No network.', cmd: 'ping -n 3 google.com', powershell: 'Test-Connection google.com -Count 3', dos: '!No network.',
   }, 'ping reach');
@@ -18011,6 +18382,9 @@ export EDITOR=nano
   add('perm', 'passwd', 'The list of user accounts', '', {
     bash: 'cat /etc/passwd', zsh: { c: 'dscl . list /Users', run: false }, freebsd: 'cat /etc/passwd', solaris: 'cat /etc/passwd', unix: { c: 'cat /etc/passwd', n: 'In 1979 the (scrambled) passwords were in this file. They moved to /etc/shadow later because anyone could read it.' }, cmd: 'net user', powershell: 'Get-LocalUser', dos: '!No users.',
   }, 'accounts users list');
+  add('perm', 'adduser', 'Create a user account', 'Every person who uses a server should have their own account, with their own home folder.', {
+    bash: { c: 'sudo adduser alice\ngrep alice /etc/passwd', input: ['student'], n: 'adduser makes the home folder for you. The lower-level useradd needs -m to do that.' }, zsh: { c: 'sudo sysadminctl -addUser alice', run: false }, freebsd: { c: 'pw useradd alice -m', run: false, n: 'adduser asks questions one by one.' }, solaris: { c: 'useradd -m alice', run: false }, unix: '!No adduser: root edited /etc/passwd by hand with ed and made the home folder with mkdir.', cmd: { c: 'net user alice /add', run: false }, powershell: { c: 'New-LocalUser alice -NoPassword', run: false }, dos: '!MS-DOS had no users.',
+  }, 'useradd adduser new user account');
 
   // ------------------------------------------------------------------ Installing software
   add('pkg', 'install', 'Install a program', 'A package manager downloads and installs software for you.', {
@@ -18397,7 +18771,7 @@ export EDITOR=nano
 (function () {
   'use strict';
   // Generated by build.js from src/banks/questions.js — fingerprints only, no answers.
-  window.TX.TESTBANK = {"linux":[{"id":"lx-count","t":"cmd","q":"Print ONLY the number of lines in groceries.txt (just the number, no file name).","shell":"bash","setup":[],"probe":[],"input":[],"h":[["Uj122D2dsrtvsbwG","YrKbcBNOTPFblyrl"]],"topic":"counting with wc"},{"id":"lx-sortu","t":"cmd","q":"Show the items in groceries.txt in alphabetical order with duplicates removed.","shell":"bash","setup":[],"probe":[],"input":[],"h":[["vLfdytytIiH6xogz","rhoeJoDM7jlGNGpD"]],"topic":"sort and uniq"},{"id":"lx-grep","t":"cmd","q":"Show every line of groceries.txt that contains the letters \"an\".","shell":"bash","setup":[],"probe":[],"input":[],"h":[["2hqGishUSEFMBSn_","zOoZ7AWnIUQrctb-"]],"topic":"grep"},{"id":"lx-head","t":"cmd","q":"Print the first 3 lines of Documents/poem.txt.","shell":"bash","setup":[],"probe":[],"input":[],"h":[["qEoaIT0CV6V3gal3","9rx6o-1Kv3uJPMl-"]],"topic":"head"},{"id":"lx-tail","t":"cmd","q":"Print the last 2 lines of groceries.txt.","shell":"bash","setup":[],"probe":[],"input":[],"h":[["4wfc0-WJoGBa8FrN","EAxHHuO-xKJ48bVF"]],"topic":"tail"},{"id":"lx-cut","t":"cmd","q":"Print only the first column (name) of every line of Documents/grades.csv, header included.","shell":"bash","setup":[],"probe":[],"input":[],"h":[["64h2J3rY4o9nfu24","SoMLSAWsWEke8nfY"]],"topic":"cut and CSV columns"},{"id":"lx-redirect","t":"cmd","q":"Save groceries.txt sorted Z→A into a new file called reversed.txt.","shell":"bash","setup":[],"probe":["cat reversed.txt"],"input":[],"h":[["4dGyCAymbEpl4pdE","e1ygOGhbOzbCTcrl"]],"topic":"redirecting output"},{"id":"lx-mkdir","t":"cmd","q":"Create the folder ~/lab/week1 (the lab folder does not exist yet) in ONE command.","shell":"bash","setup":[],"probe":["ls -d ~/lab/week1"],"input":[],"h":[["ytI9A9MgxMuWTkXP","wngIUfDYJNiUsQ0X"]],"topic":"mkdir -p"},{"id":"lx-pwd","t":"mc","q":"What does pwd print?","o":["The current directory","Your password","The printer queue","The previous command"],"h":"QZlPx555QPpNkc18","topic":"navigation"},{"id":"lx-append","t":"mc","q":"Which symbol ADDS a line to the end of a file instead of replacing it?","o":[">>",">","|","<"],"h":"nqXKyHP4peLlqOt1","topic":"redirecting output"},{"id":"lx-sudo","t":"mc","q":"On Ubuntu, which command runs ONE command as the administrator (root)?","o":["sudo","su -c","admin","runas"],"h":"D50aPZ1eNMvwDPlD","topic":"sudo"},{"id":"lx-hidden","t":"mc","q":"What does ls -a show that plain ls hides?","o":["Files whose names start with a dot","Files owned by root","Deleted files","Files bigger than 1 MB"],"h":"xr3jaiREbrTcJP69","topic":"hidden files"},{"id":"lx-pipe","t":"mc","q":"What does the pipe | do in  sort groceries.txt | uniq ?","o":["Sends the output of sort into uniq","Runs both commands at the same time on different files","Saves the output to a file named uniq","Runs uniq only if sort fails"],"h":"BllyD2cue9aMWJTF","topic":"pipes"},{"id":"lx-abs","t":"mc","q":"Which of these is an ABSOLUTE path?","o":["/home/student/Documents","Documents/poem.txt","../Documents","./poem.txt"],"h":"preFFoRNJwzMIrEn","topic":"paths"}],"mac":[{"id":"mc-count","t":"cmd","q":"Print ONLY the number of lines in Documents/todo.txt.","shell":"zsh","setup":[],"probe":[],"input":[],"h":[["2V6NFmHni37TLm9O","7oVoRQOKnkwkIBw-"]],"topic":"counting with wc"},{"id":"mc-sortr","t":"cmd","q":"Show groceries.txt sorted in REVERSE (Z→A) order.","shell":"zsh","setup":[],"probe":[],"input":[],"h":[["6ZdkE2C2XM-W_WTX","TgUvZjCXEDqSuLa0"]],"topic":"sort"},{"id":"mc-grepc","t":"cmd","q":"Print how many lines of groceries.txt contain \"coffee\" (just the number).","shell":"zsh","setup":[],"probe":[],"input":[],"h":[["xv5FVNlSocXpEXMK","Pcx494BRcxxl7M5B"]],"topic":"grep -c"},{"id":"mc-last","t":"cmd","q":"Print the LAST line of Documents/grades.csv.","shell":"zsh","setup":[],"probe":[],"input":[],"h":[["6t06lcYqBTjvISGa","V87bj-4qucAGV7QN"]],"topic":"tail"},{"id":"mc-uniq","t":"cmd","q":"Show each item in groceries.txt once, sorted A→Z.","shell":"zsh","setup":[],"probe":[],"input":[],"h":[["tNVNwrxttfrT6nBA","FydmybDZWgG4weT-"]],"topic":"sort and uniq"},{"id":"mc-zsh","t":"mc","q":"Which shell does macOS use by default today?","o":["zsh","bash","PowerShell","cmd"],"h":"_0TURHCuti79IsnE","topic":"zsh"},{"id":"mc-home","t":"mc","q":"On a Mac, home folders live under…","o":["/Users","/home","C:\\Users","/export/home"],"h":"BQLgchCjjTzGw0Qd","topic":"paths"},{"id":"mc-brew","t":"mc","q":"How do you install the tool \"tree\" with Homebrew?","o":["brew install tree","apt install tree","pkg install tree","winget install tree"],"h":"AMeXuGKL_0JLaes0","topic":"Homebrew"},{"id":"mc-unix","t":"mc","q":"What is underneath macOS?","o":["A certified UNIX based on BSD","Linux","MS-DOS","Windows NT"],"h":"MWvIZ4ytd37mXzvk","topic":"history"},{"id":"mc-pb","t":"mc","q":"Which command copies text from the terminal to the Mac clipboard?","o":["pbcopy","clip","copy","xclip"],"h":"jBVuWzYFC0zmmSKl","topic":"macOS tools"},{"id":"mc-open","t":"mc","q":"What does  open .  do on a Mac?","o":["Opens the current folder in Finder","Opens every file in the folder","Unlocks the folder","Starts a new terminal"],"h":"4prHwvcf97_KFFTU","topic":"macOS tools"}],"cmd":[{"id":"cm-type","t":"cmd","q":"Print the contents of the file poem.txt in the Documents folder.","shell":"cmd","setup":[],"probe":[],"input":[],"h":[["u4ZX5916bI0mA2Xv","uMDhsjBzEVMkrzGy"]],"topic":"type"},{"id":"cm-sort","t":"cmd","q":"Show groceries.txt sorted A→Z.","shell":"cmd","setup":[],"probe":[],"input":[],"h":[["7oULhFwg1I1gca30","4hfNxRXmU0tjPqHb"]],"topic":"sort"},{"id":"cm-find","t":"cmd","q":"Show every line of groceries.txt that contains \"apple\".","shell":"cmd","setup":[],"probe":[],"input":[],"h":[["tc9zYajOGFiC2h3l","H2YvE4nL8MgBFViN"],["40VaF1SYosY6Jvud","SLhTWfy2rfLfe_q3"]],"topic":"find and findstr"},{"id":"cm-findc","t":"cmd","q":"Count how many lines of groceries.txt contain \"coffee\" using find.","shell":"cmd","setup":[],"probe":[],"input":[],"h":[["zWNB90ByBUsShDGJ","TlbO_KtA-tCQxQQ_"]],"topic":"find /c"},{"id":"cm-save","t":"cmd","q":"Save groceries.txt, sorted, into a new file sorted.txt.","shell":"cmd","setup":[],"probe":["type sorted.txt"],"input":[],"h":[["S-WTlOH3ZCJpcKls","iY-tNgbzG40PYM4i"]],"topic":"redirecting output"},{"id":"cm-md","t":"cmd","q":"Create a folder named Week1 inside the Documents folder.","shell":"cmd","setup":[],"probe":["dir /b /ad Documents"],"input":[],"h":[["0pVEF-5_cbfDZuCk","nHaYCds4klpIIrQ2"]],"topic":"mkdir"},{"id":"cm-switch","t":"mc","q":"How do Windows command options usually start?","o":["With a slash, like /a","With a dash, like -a","With a plus, like +a","With a dollar sign, like $a"],"h":"d18uR3LywHHia2DQ","topic":"switches"},{"id":"cm-drive","t":"mc","q":"You are in C:\\Users\\student. How do you switch to the D: drive?","o":["Type D:","cd D","cd /D","drive D"],"h":"c0h_iCbIPfQV3h8r","topic":"drives"},{"id":"cm-ip","t":"mc","q":"Which command shows your IP address on Windows?","o":["ipconfig","ifconfig","ip addr","whoami"],"h":"wN3j491J_k1pL-G4","topic":"networking"},{"id":"cm-bat","t":"mc","q":"What file extension does a Windows batch file have?","o":[".bat",".sh",".ps1",".exe"],"h":"IDY6x9LN_33RB-rL","topic":"batch files"},{"id":"cm-kill","t":"mc","q":"Which pair lists running programs and then stops one?","o":["tasklist and taskkill","ps and kill","top and stop","dir and del"],"h":"a_xDK-3CILvNE5NM","topic":"processes"},{"id":"cm-var","t":"mc","q":"How does cmd read the variable USERNAME?","o":["%USERNAME%","$USERNAME","$env:USERNAME","{USERNAME}"],"h":"H2iXhtDJ20sekVT9","topic":"variables"}],"ps":[{"id":"ps-head","t":"cmd","q":"Show only the first 3 lines of groceries.txt.","shell":"powershell","setup":[],"probe":[],"input":[],"h":[["fhnC3KLEMK-chu-F","ajEb_O4FseKpn5z7"]],"topic":"Get-Content"},{"id":"ps-uniq","t":"cmd","q":"Show the lines of groceries.txt sorted, with duplicates removed.","shell":"powershell","setup":[],"probe":[],"input":[],"h":[["6hKHoinDj_Jid87o","txAcpTtz6lAU9LLp"]],"topic":"Sort-Object"},{"id":"ps-count","t":"cmd","q":"Print ONLY the number of lines in groceries.txt.","shell":"powershell","setup":[],"probe":[],"input":[],"h":[["54tHJ-7oynyruxIZ","t-R48fu5hmOoMpQ5"]],"topic":"counting"},{"id":"ps-tail","t":"cmd","q":"Show the last 2 lines of groceries.txt.","shell":"powershell","setup":[],"probe":[],"input":[],"h":[["o1xMtYO6kE-leU7Z","GGUXmuDBK66zDcUe"]],"topic":"Get-Content"},{"id":"ps-match","t":"cmd","q":"Show only the lines of groceries.txt that contain \"apple\" (just the lines, as plain text).","shell":"powershell","setup":[],"probe":[],"input":[],"h":[["_K73jzgmYEzjt9p5","hVwqR-lCocHcuD4H"]],"topic":"Where-Object"},{"id":"ps-new","t":"cmd","q":"Create a new folder called Lab1 in your home folder.","shell":"powershell","setup":[],"probe":["Test-Path Lab1"],"input":[],"h":[["SOavd8TUIKZKqE56","JZj4zegwc4NheKAu"]],"topic":"New-Item"},{"id":"ps-verb","t":"mc","q":"PowerShell command names follow which pattern?","o":["Verb-Noun, like Get-Process","noun.verb, like process.get","Single letters, like p","ALL CAPS, like GETPROCESS"],"h":"3zhgaBe0-PyS6O9U","topic":"cmdlets"},{"id":"ps-eq","t":"mc","q":"How do you write \"is equal to\" in a PowerShell comparison?","o":["-eq","==","=","equals"],"h":"0u2V6Ifz8nfY4f6b","topic":"operators"},{"id":"ps-dollar","t":"mc","q":"Inside  Where-Object { ... }, what is $_ ?","o":["The current object coming down the pipeline","The last error","The home folder","A blank variable"],"h":"wAFlE9-87QOSZSN8","topic":"pipeline"},{"id":"ps-run","t":"mc","q":"How do you run the script sysinfo.ps1 that is in the current folder?","o":[".\\sysinfo.ps1","sysinfo.ps1","run sysinfo","bash sysinfo.ps1"],"h":"qyGuJS7mhB7KrIav","topic":"scripts"},{"id":"ps-obj","t":"mc","q":"What makes PowerShell different from bash and cmd?","o":["The pipeline passes objects, not plain text","It only runs on Linux","It has no variables","It cannot read files"],"h":"oDcfs1WkqNAmbxTW","topic":"objects"},{"id":"ps-help","t":"mc","q":"Which cmdlet shows the help for Get-ChildItem?","o":["Get-Help Get-ChildItem","man --ps Get-ChildItem","help.exe Get-ChildItem","Show-Info Get-ChildItem"],"h":"C4hLREr4i351uaKI","topic":"help"}],"git":[{"id":"gt-branches","t":"cmd","q":"Inside ~/projects/hello-web, list all the branches.","shell":"gitbash","setup":["cd ~/projects/hello-web"],"probe":[],"input":[],"h":[["-ay-LgXdhhpoL3nB","Eqwpvei6nZEU21NC"]],"topic":"branches"},{"id":"gt-new","t":"cmd","q":"Inside ~/projects/hello-web, create AND switch to a new branch called test-me.","shell":"gitbash","setup":["cd ~/projects/hello-web"],"probe":["git status"],"input":[],"h":[["wG4BEqJoiz3R72_Z","5MWiyZNmMwddq2MM"]],"topic":"branches"},{"id":"gt-grep","t":"cmd","q":"Git Bash speaks Linux: show the lines of groceries.txt that contain \"an\".","shell":"gitbash","setup":[],"probe":[],"input":[],"h":[["kQcNl3iLd04aPApg","Is5XJd0SUbBqti_e"]],"topic":"bash on Windows"},{"id":"gt-sort","t":"cmd","q":"Show groceries.txt sorted with duplicates removed (the Linux way).","shell":"gitbash","setup":[],"probe":[],"input":[],"h":[["kM-YDY5jGzeYHDeQ","_WXpzUoD56nyu92z"]],"topic":"bash on Windows"},{"id":"gt-add","t":"mc","q":"You changed index.html. What must you do BEFORE git commit?","o":["git add index.html","git push","git clone","git merge"],"h":"f0Bhv2hN5tyxIEXm","topic":"staging"},{"id":"gt-commit","t":"mc","q":"What is a commit?","o":["A saved snapshot of your project with a message","A copy of the project on GitHub","A new empty branch","A deleted file"],"h":"BFyMPpgb-VNnz_u5","topic":"commits"},{"id":"gt-branch","t":"mc","q":"Why make a branch?","o":["To work on a change without disturbing main","To delete old commits","To speed up the computer","To rename the repository"],"h":"KPMYzuHFFZ40grjo","topic":"branches"},{"id":"gt-conflict","t":"mc","q":"git merge reports a CONFLICT. What do you do?","o":["Edit the file, remove the <<<<<<< markers, then git add and git commit","Delete the repository","Run git clone again","Nothing: it fixes itself"],"h":"tZNTjqzMGi8kyjWP","topic":"merging"},{"id":"gt-push","t":"mc","q":"What does git push do?","o":["Sends your commits to the remote (like GitHub)","Downloads other people's commits","Deletes the branch","Undoes the last commit"],"h":"7f3hkCzKGFqWZmKy","topic":"remotes"},{"id":"gt-clone","t":"mc","q":"Which command copies a whole repository from GitHub to your computer?","o":["git clone URL","git copy URL","git pull URL","git init URL"],"h":"qk9Vp3yIIQTXPC6u","topic":"remotes"},{"id":"gt-gitbash","t":"mc","q":"Git Bash runs on which operating system?","o":["Windows","macOS only","Solaris","MS-DOS"],"h":"xrnDDkqb0V0SGq9z","topic":"Git Bash"}],"freebsd":[{"id":"bs-tail","t":"cmd","q":"Print the last 3 lines of Documents/grades.csv.","shell":"freebsd","setup":[],"probe":[],"input":[],"h":[["ITMvZ2roWjyMgEay","1UhZNx2cYpfYKa-T"]],"topic":"tail"},{"id":"bs-count","t":"cmd","q":"Print ONLY the number of unique items in groceries.txt.","shell":"freebsd","setup":[],"probe":[],"input":[],"h":[["QjBEmmWXAagKxE8H","KEg8kicsduEwxnQJ"]],"topic":"pipelines"},{"id":"bs-yes","t":"cmd","q":"Show the lines of /etc/rc.conf that turn something on (they contain YES).","shell":"freebsd","setup":[],"probe":[],"input":[],"h":[["MkOJz5RiLVDtBhOw","ijYGFFjpwBrGf8Kx"]],"topic":"rc.conf"},{"id":"bs-ncpu","t":"cmd","q":"Ask the kernel how many CPUs it has. Print ONLY the number (sysctl hw.ncpu).","shell":"freebsd","setup":[],"probe":[],"input":[],"h":[["H2GE-96ld0tUXjFL","XWqqiZ5XK3hYHJT2"]],"topic":"sysctl"},{"id":"bs-cut","t":"cmd","q":"Print only the second column (period) of Documents/grades.csv.","shell":"freebsd","setup":[],"probe":[],"input":[],"h":[["dxrlv0JDwbglT-6N","dtIAxGF20MjZAdYD"]],"topic":"cut"},{"id":"bs-root","t":"mc","q":"FreeBSD has no sudo out of the box. How do you become root?","o":["su","pfexec","runas","admin"],"h":"Xq0UJ1Hx7cz9XA-C","topic":"root"},{"id":"bs-ports","t":"mc","q":"What is the FreeBSD Ports Collection?","o":["Recipes that build programs from source code","A list of network ports","A USB driver","A backup tool"],"h":"YKN_yPlkLA6hyNeQ","topic":"ports"},{"id":"bs-rc","t":"mc","q":"Which file decides which services start when FreeBSD boots?","o":["/etc/rc.conf","/etc/passwd","/boot/kernel","C:\\AUTOEXEC.BAT"],"h":"RFvacnLuiFsvr5fp","topic":"rc.conf"},{"id":"bs-jail","t":"mc","q":"A FreeBSD jail is…","o":["An isolated mini-system with its own files and IP address","A locked user account","A firewall rule","A deleted file"],"h":"0v9y7CAXWQay1Dk8","topic":"jails"},{"id":"bs-ps","t":"mc","q":"Which ps command works on BSD?","o":["ps aux","ps -ef","Get-Process","tasklist"],"h":"2tpSen6QGJeAkbw9","topic":"processes"},{"id":"bs-berkeley","t":"mc","q":"Where does the \"B\" in BSD come from?","o":["Berkeley — the University of California","Bell Labs","Boston","Binary"],"h":"TGSTSB13GEBFa7pU","topic":"history"}],"solaris":[{"id":"so-arch","t":"cmd","q":"Print just the processor type of this machine (uname -p).","shell":"solaris","setup":[],"probe":[],"input":[],"h":[["kghzjVb2RqPybNRr","FYT4qi0e0xJjvS2r"]],"topic":"SPARC"},{"id":"so-head","t":"cmd","q":"Print the first 4 lines of groceries.txt.","shell":"solaris","setup":[],"probe":[],"input":[],"h":[["kt7686-2kX-q8dO3","WxEh1LVSCp_S5_TO"]],"topic":"head"},{"id":"so-grep","t":"cmd","q":"Show the lines of Documents/grades.csv for students in period 3 (lines containing \",3,\").","shell":"solaris","setup":[],"probe":[],"input":[],"h":[["WvcZur0nZ5Utf8lc","rU1Szt8-WZWdATj3"]],"topic":"grep"},{"id":"so-zpool","t":"cmd","q":"Create a mirrored ZFS pool named tank from the lab disks c2t0d0 and c2t1d0 (you will need pfexec).","shell":"solaris","setup":[],"probe":["zpool status tank"],"input":[],"h":[["S-ZYMVW2zXS3pbZV","prwhjSZHlecgCLps"],["3RBOpmK7w8RkJ9aB","7Nt4TR_9TWVTZiIo"]],"topic":"ZFS"},{"id":"so-sort","t":"cmd","q":"Show the unique items of groceries.txt in A→Z order.","shell":"solaris","setup":[],"probe":[],"input":[],"h":[["609ETNXT-x0gbwPR","YNSP4-g-RluqbSZc"]],"topic":"sort"},{"id":"so-smf","t":"mc","q":"Which command explains every Solaris service that is broken and where its log is?","o":["svcs -x","systemctl --failed","Get-Service","service -e"],"h":"fLjKdXEsbiET4m7k","topic":"SMF"},{"id":"so-clear","t":"mc","q":"You fixed cups's config file. Which command takes it out of the maintenance state?","o":["pfexec svcadm clear cups","svcs -a","kill cups","zfs rollback cups"],"h":"5s1xFuWbo-AmjSE9","topic":"SMF"},{"id":"so-logs","t":"mc","q":"Where is the main Solaris system log?","o":["/var/adm/messages","/var/log/syslog","C:\\Windows\\Logs","/etc/release"],"h":"0iQMfQKW5_YmY36Y","topic":"logs"},{"id":"so-zone","t":"mc","q":"What is a Solaris zone?","o":["A separate Solaris system sharing one kernel (like a container)","A time zone setting","A disk partition","A network cable"],"h":"9lMCUCIyutThIwW9","topic":"zones"},{"id":"so-snap","t":"mc","q":"What does  zfs rollback pool/home@safe  do?","o":["Returns the files to how they were when the snapshot \"safe\" was taken","Deletes the snapshot","Makes a new snapshot","Backs up to tape"],"h":"vNuv6tK-TakdMMhw","topic":"ZFS"},{"id":"so-pfexec","t":"mc","q":"On Solaris, pfexec plays the role that ___ plays on Ubuntu.","o":["sudo","apt","grep","chmod"],"h":"EJbBxpzO6gfb6b9A","topic":"privileges"},{"id":"so-sparc","t":"mc","q":"SPARC is…","o":["Sun's own processor family, different from Intel/AMD","A file system","A shell","A web browser"],"h":"Dtzt-TYiW9qsRdyh","topic":"SPARC"}],"unix":[{"id":"ux-count","t":"cmd","q":"Print ONLY the number of lines in groceries.txt.","shell":"unix","setup":[],"probe":[],"input":[],"h":[["M6wNoI5ez5pJOrZK","GU01jbjlE-rmKmW3"]],"topic":"wc"},{"id":"ux-head","t":"cmd","q":"V7 has no head command. Print the first 3 lines of groceries.txt anyway.","shell":"unix","setup":[],"probe":[],"input":[],"h":[["tbfj24QRlY3ATKPP","yB_MX9FlrrVqgGu0"]],"topic":"working without head"},{"id":"ux-uniq","t":"cmd","q":"Show each item of groceries.txt once, in A→Z order.","shell":"unix","setup":[],"probe":[],"input":[],"h":[["S5bLeRXBO7MGr8ED","Wx_jqftdnUxvt6Il"]],"topic":"pipes"},{"id":"ux-grep","t":"cmd","q":"Show the lines of groceries.txt that contain \"ee\".","shell":"unix","setup":[],"probe":[],"input":[],"h":[["P0jjDGfE6Hh_6MqE","j-v8nULvQbHfRv9o"]],"topic":"grep"},{"id":"ux-tail","t":"cmd","q":"Print the last 2 lines of Documents/poem.txt.","shell":"unix","setup":[],"probe":[],"input":[],"h":[["OxXj1xLnJ3y8GlAT","JarNhuD3sHAGYyDX"]],"topic":"tail"},{"id":"ux-chmod","t":"cmd","q":"Make groceries.txt readable and writable ONLY by you.","shell":"unix","setup":[],"probe":["ls -l groceries.txt"],"input":[],"h":[["aboy8xQOt10ZXUD1","P1CzfPCA5Xc0jFv1"]],"topic":"permissions"},{"id":"ux-who","t":"mc","q":"Who created UNIX at Bell Labs in 1969?","o":["Ken Thompson and Dennis Ritchie","Bill Gates and Paul Allen","Linus Torvalds","Steve Jobs and Steve Wozniak"],"h":"Y4TI8ZWyBRtXfBbA","topic":"history"},{"id":"ux-ed","t":"mc","q":"What kind of editor is ed?","o":["A line editor: no screen, you type commands","A full-screen editor with menus","A graphical editor","A spreadsheet"],"h":"V_tVNtE5UBf_dRq4","topic":"ed"},{"id":"ux-bq","t":"mc","q":"In 1979, how did you put the output of date inside another command?","o":["`date` (backquotes)","$(date)","%date%","{date}"],"h":"tWLxPapdpFzsHHAC","topic":"command substitution"},{"id":"ux-home","t":"mc","q":"Why does  cd ~  fail on V7?","o":["~ for home came later, from the C shell at Berkeley","There are no home folders","cd did not exist","The ~ key was broken"],"h":"gd_HSb4BpNghEEBB","topic":"history"},{"id":"ux-pipe","t":"mc","q":"Which idea, added to UNIX in 1973, lets small programs work together?","o":["The pipe |","The mouse","Tabs","Windows"],"h":"Yg51ElPDEHbR6557","topic":"pipes"},{"id":"ux-tty","t":"mc","q":"Why are UNIX command names so short (ls, cp, mv)?","o":["People typed on slow, noisy printing terminals","Long names were illegal","To save disk space on the files","Ken Thompson disliked vowels"],"h":"ltdqWcfGEwybKhEv","topic":"history"},{"id":"ux-c","t":"mc","q":"UNIX was rewritten in 1973 in a new language invented for it. Which?","o":["C","Python","Java","BASIC"],"h":"d2DXrjzyItQ4C11S","topic":"history"}],"dos":[{"id":"ds-type","t":"cmd","q":"Print the contents of POEM.TXT.","shell":"dos","setup":["CD STUDENT"],"probe":[],"input":[],"h":[["rRWk92O7oaa7J_hM","M9pW1sa9tlqF9YxQ"]],"topic":"TYPE"},{"id":"ds-sort","t":"cmd","q":"Show GROCERY.TXT sorted A→Z.","shell":"dos","setup":["CD STUDENT"],"probe":[],"input":[],"h":[["fvSk9etzw5mvnc2B","YOnaak2OxvrIFipp"]],"topic":"SORT"},{"id":"ds-find","t":"cmd","q":"Show the lines of GROCERY.TXT that contain \"apple\".","shell":"dos","setup":["CD STUDENT"],"probe":[],"input":[],"h":[["DDaPqc3wOPccRyR7","oATM8n9H8B-lSRjq"],["vzXDYw4jXG8HnrYQ","OVWWYdsi5bh71-lr"]],"topic":"FIND"},{"id":"ds-findc","t":"cmd","q":"Count the lines of GROCERY.TXT that contain \"coffee\".","shell":"dos","setup":["CD STUDENT"],"probe":[],"input":[],"h":[["O1ErZntnctGyPWm4","3B-AoJu_Y5txHQJN"]],"topic":"FIND /C"},{"id":"ds-save","t":"cmd","q":"Save GROCERY.TXT sorted Z→A into a new file called ZTOA.TXT.","shell":"dos","setup":["CD STUDENT"],"probe":["TYPE ZTOA.TXT"],"input":[],"h":[["qAFBoEnykgHnZU2q","fhszW1xODmcgei0_"]],"topic":"redirection"},{"id":"ds-md","t":"cmd","q":"Make a directory called HOMEWORK.","shell":"dos","setup":["CD STUDENT"],"probe":["DIR /B /AD"],"input":[],"h":[["yzhv0UB43_J36U4H","LPTQTnNXcI12Zokv"]],"topic":"MD"},{"id":"ds-83","t":"mc","q":"MS-DOS file names follow the \"8.3\" rule. What does it mean?","o":["Up to 8 letters, a dot, and a 3-letter extension","8 files per folder, 3 folders deep","Version 8.3 of DOS","8 KB files, 3 MB disks"],"h":"M5tppTuz9VahMqjZ","topic":"8.3 names"},{"id":"ds-bad","t":"mc","q":"DOS says \"Bad command or file name\". What does it mean?","o":["It found no program by that name in the current folder or on the PATH","The file is damaged","You are not allowed to run it","The disk is full"],"h":"6IK6MQ94ySZDCh6z","topic":"PATH"},{"id":"ds-autoexec","t":"mc","q":"What is AUTOEXEC.BAT?","o":["A batch file that runs every time the PC starts","The DOS kernel","A virus","A game"],"h":"qo698LUV-LY0V7XE","topic":"AUTOEXEC.BAT"},{"id":"ds-doskey","t":"mc","q":"In DOS, the up-arrow key does nothing until you load…","o":["DOSKEY","HIMEM","EDIT","MEM"],"h":"2mMqo9AqO54pSPvx","topic":"DOSKEY"},{"id":"ds-640","t":"mc","q":"How much \"conventional memory\" did DOS programs have to fit in?","o":["640 KB","640 MB","64 GB","6.4 KB"],"h":"CRNZf7BOsHL7Pue4","topic":"memory"},{"id":"ds-heir","t":"mc","q":"Which modern Windows program is DOS's descendant?","o":["cmd.exe (Command Prompt)","Git Bash","Linux","zsh"],"h":"MGj_LKDddsUWgtpm","topic":"history"},{"id":"ds-and","t":"mc","q":"How do you run two commands on one line in MS-DOS?","o":["You can't — one command per line (use a .BAT file)","A && B","A ; B","A & B"],"h":"eCHbp43WWfI3Y0LA","topic":"batch files"}],"automation":[{"id":"au-report","t":"cmd","q":"From ~/automation, run grade_report.py on data/grades.csv.","shell":"bash","setup":["cd ~/automation"],"probe":[],"input":[],"h":[["sYK6fhF8nqFOu4nW","zkPWFGZ9-6Cb08UO"]],"topic":"running a script on a CSV"},{"id":"au-curve","t":"cmd","q":"Run grade_report.py on data/grades.csv with a 3-point curve.","shell":"bash","setup":["cd ~/automation"],"probe":[],"input":[],"h":[["pES-UcmeIyUblWns","irchpLIrYq4B-3vo"]],"topic":"arguments"},{"id":"au-weather","t":"cmd","q":"Run weather_stats.py on data/weather.csv for Cumming only.","shell":"bash","setup":["cd ~/automation"],"probe":[],"input":[],"h":[["ctn8nF6rs8dYunoo","LQ5xhKLQ2mRcKGek"]],"topic":"arguments"},{"id":"au-inv","t":"cmd","q":"Check which school-store items need reordering (inventory_check.py on data/inventory.csv).","shell":"bash","setup":["cd ~/automation"],"probe":[],"input":[],"h":[["ZF9RXy_bCNrfRT23","tfV1386kIxxWDTnP"]],"topic":"running a script on a CSV"},{"id":"au-save","t":"cmd","q":"Run sales_total.py on data/sales.csv and save what it prints into totals.txt (nothing on screen).","shell":"bash","setup":["cd ~/automation"],"probe":["cat totals.txt"],"input":[],"h":[["Dt05cOQJIfsVj1AL","muxPaUB08-Kcrj-C"]],"topic":"saving output"},{"id":"au-attend","t":"cmd","q":"Summarize data/attendance.csv with attendance_summary.py.","shell":"bash","setup":["cd ~/automation"],"probe":[],"input":[],"h":[["jdHfqm_E3GtQgqCX","DKkh6_tTBTBc_Qg2"]],"topic":"running a script on a CSV"},{"id":"au-arg","t":"mc","q":"In  python3 hello.py Ada , what is \"Ada\"?","o":["An argument passed to the script","The name of the script","A Python module","An error"],"h":"cdw_w5OZ7W_oUWpb","topic":"arguments"},{"id":"au-exit","t":"mc","q":"A script ran successfully. What exit code did it return?","o":["0","1","-1","200"],"h":"bHkvlOoYfXoLqkTq","topic":"exit codes"},{"id":"au-and","t":"mc","q":"What does  python3 check.py data.csv && cat report.txt  do?","o":["Prints report.txt only if check.py succeeded","Runs both at the same time","Saves check.py into report.txt","Always prints report.txt"],"h":"hiX4hvbv6NCAbfDh","topic":"exit codes"},{"id":"au-append","t":"mc","q":"You want to ADD a row to data/inventory.csv. Which is safe?","o":["echo \"erasers,supplies,2,10,0.50\" >> data/inventory.csv","echo \"erasers,supplies,2,10,0.50\" > data/inventory.csv","rm data/inventory.csv","cat data/inventory.csv > erasers"],"h":"Z2abofg5oAEjGTD2","topic":"redirecting output"},{"id":"au-csv","t":"mc","q":"What is a CSV file?","o":["A table saved as plain text, with commas between columns","A compressed folder","A Python program","A picture"],"h":"jdU4UcsAq7o-Na8L","topic":"CSV"},{"id":"au-cron","t":"mc","q":"Which UNIX tool runs a script automatically every morning?","o":["cron","grep","chmod","ssh"],"h":"dpn3kNDl__xboUV3","topic":"scheduling"},{"id":"au-read","t":"mc","q":"Before running a script someone sent you, you should…","o":["Read it first (cat script.py)","Run it as root right away","Delete it","Rename it"],"h":"zefaeHXQSZG0qPwA","topic":"safety"}],"raid":[{"id":"rd-md","t":"cmd","q":"Create a RAID 1 mirror called /dev/md0 from the lab disks /dev/sdc and /dev/sdd.","shell":"bash","setup":[],"probe":["grep -c raid1 /proc/mdstat"],"input":["student","y"],"h":[["-dNTyItHF79SmmEr","tfiWzT3Z43vDJsyQ"],["JyztuUdZKPW-NChH","2OreD9jBzb89tlJ8"]],"topic":"mdadm"},{"id":"rd-ps","t":"cmd","q":"Bring Disk 3 online.","shell":"powershell","setup":[],"probe":["(Get-Disk -Number 3).OperationalStatus"],"input":[],"h":[["DO6vRXaWilZvlXpm","xwTagZdn7QoWa8bs"]],"topic":"Set-Disk"},{"id":"rd-zfs","t":"cmd","q":"Create a ZFS mirror pool called safe from c2t0d0 and c2t1d0.","shell":"solaris","setup":[],"probe":["zpool list"],"input":[],"h":[["OV7DA_4Nme2N9hoU","VVBx6I2wKhdD1sUu"],["cFO0xPthIQyuIQW1","qUXHH-jC2DfNs1Ji"]],"topic":"ZFS mirrors"},{"id":"rd-ro","t":"cmd","q":"Make Disk 4 read-only.","shell":"powershell","setup":[],"probe":["(Get-Disk -Number 4).IsReadOnly"],"input":[],"h":[["uD_HmpTRHkyaLpLa","uvBb7CR2fFE1VGFI"]],"topic":"Set-Disk"},{"id":"rd-1","t":"mc","q":"Two 1 TB disks in RAID 1 (mirror) give you how much space?","o":["1 TB","2 TB","500 GB","4 TB"],"h":"5HzxYBGirf2kUsXA","topic":"RAID levels"},{"id":"rd-0","t":"mc","q":"Two 1 TB disks in RAID 0 (stripe): one disk dies. What happens?","o":["Everything on the array is lost","Nothing: the other disk has a copy","Half the files are lost","It slows down a little"],"h":"Iny6CFv3DeViDzEd","topic":"RAID levels"},{"id":"rd-5","t":"mc","q":"What is the smallest number of disks for RAID 5?","o":["3","2","1","5"],"h":"qkPimwaRPTVkvKuR","topic":"RAID levels"},{"id":"rd-deg","t":"mc","q":"/proc/mdstat shows [2/1] [_U]. What does it mean?","o":["The mirror is degraded: one disk is missing or failed","The array is perfect","The array is 50% full","It is RAID 0"],"h":"ASvK1_F9zHo91u48","topic":"monitoring"},{"id":"rd-backup","t":"mc","q":"Why is RAID NOT a backup?","o":["Deleting a file deletes it on every disk at once","RAID disks are slower","RAID cannot store photos","RAID only works on Windows"],"h":"mLxgMLK-Tr1p13pb","topic":"backups"},{"id":"rd-mkfs","t":"mc","q":"You built /dev/md0. What must you do before saving files on it?","o":["Make a file system (mkfs) and mount it","Reboot","Run apt update","Nothing"],"h":"SN6MyMvXCi0zuXZw","topic":"file systems"},{"id":"rd-pool","t":"mc","q":"In Windows Storage Spaces, which resiliency is like RAID 1?","o":["Mirror","Simple","Parity","Primordial"],"h":"xSvVWRCveGEfpF5S","topic":"Storage Spaces"}],"history":[{"id":"hi-unix","t":"mc","q":"Where and when was UNIX created?","o":["Bell Labs, 1969","Microsoft, 1981","Berkeley, 1991","Finland, 1991"],"h":"ih8j2W5-XJQo-u1Z","topic":"UNIX"},{"id":"hi-linux","t":"mc","q":"Who wrote the first Linux kernel, as a student, in 1991?","o":["Linus Torvalds","Dennis Ritchie","Bill Gates","Richard Stallman"],"h":"Snxx0UekDVY_Wrd-","topic":"Linux"},{"id":"hi-gnu","t":"mc","q":"Linux is a kernel. Most of the classic tools around it (bash, gcc, coreutils) came from which project?","o":["GNU","BSD","Windows","Solaris"],"h":"EELE1_bYYAfOJKAB","topic":"Linux"},{"id":"hi-mac","t":"mc","q":"macOS descends mostly from…","o":["BSD UNIX (via NeXTSTEP and FreeBSD)","MS-DOS","Linux","Solaris"],"h":"j7aCS1Hs9CMYYLyE","topic":"BSD"},{"id":"hi-dos","t":"mc","q":"MS-DOS was based on an earlier system that gave it drive letters and DIR. Which?","o":["CP/M","UNIX","Multics","Solaris"],"h":"Q-2M19Bxc00Gta9i","topic":"DOS"},{"id":"hi-cmd","t":"mc","q":"Which shell is MS-DOS's direct descendant?","o":["cmd.exe","bash","ksh","zsh"],"h":"6K-9-GhSa22bPQHF","topic":"DOS"},{"id":"hi-ps","t":"mc","q":"PowerShell (2006) changed the command line by…","o":["Passing objects instead of text through the pipeline","Removing pipes","Using only a mouse","Running only on Linux"],"h":"5jK3HKfBo3dmEoXU","topic":"PowerShell"},{"id":"hi-pipe","t":"mc","q":"Which feature did MS-DOS 2.0 borrow from UNIX?","o":["Pipes | and redirects >","The / root folder","Users and passwords","Lowercase commands"],"h":"2d9W0-mDWAgwL1-N","topic":"DOS"},{"id":"hi-sysv","t":"mc","q":"Solaris belongs to which UNIX branch?","o":["System V (AT&T)","BSD only","Linux","DOS"],"h":"mT5k7r5nPZP70tGI","topic":"System V"},{"id":"hi-ksh","t":"mc","q":"Which shell introduced $( ) command substitution, later copied by bash and zsh?","o":["The Korn shell (ksh)","COMMAND.COM","The Bourne shell of V7","PowerShell"],"h":"7LcrIJP8gFkW8w16","topic":"shells"},{"id":"hi-posix","t":"mc","q":"What is POSIX?","o":["A standard so UNIX-like systems behave the same way","A kind of disk","A Windows command","A programming language"],"h":"s0Oh7hFnapzZTflv","topic":"standards"},{"id":"hi-wsl","t":"mc","q":"WSL (2016) lets Windows…","o":["Run real Linux programs","Run MS-DOS games","Run macOS","Run Solaris"],"h":"ZjhZEuWl9sRHlszH","topic":"today"},{"id":"hi-android","t":"mc","q":"Which of these runs the Linux kernel?","o":["Android phones","MS-DOS","Windows 95","The original Macintosh"],"h":"nBioudWASi8f_mHz","topic":"Linux"},{"id":"hi-slash","t":"mc","q":"Why does Windows use \\ in paths while UNIX uses / ?","o":["DOS already used / for options, so it picked \\ for folders","Bill Gates was left-handed","UNIX copied Windows","\\ is faster to type"],"h":"SGhuMdPfeAIt56vU","topic":"DOS"}]};
+  window.TX.TESTBANK = {"linux":[{"id":"lx-count","t":"cmd","q":"Print ONLY the number of lines in groceries.txt (just the number, no file name).","shell":"bash","setup":[],"probe":[],"input":[],"h":[["Uj122D2dsrtvsbwG","YrKbcBNOTPFblyrl"]],"topic":"counting with wc"},{"id":"lx-sortu","t":"cmd","q":"Show the items in groceries.txt in alphabetical order with duplicates removed.","shell":"bash","setup":[],"probe":[],"input":[],"h":[["vLfdytytIiH6xogz","rhoeJoDM7jlGNGpD"]],"topic":"sort and uniq"},{"id":"lx-grep","t":"cmd","q":"Show every line of groceries.txt that contains the letters \"an\".","shell":"bash","setup":[],"probe":[],"input":[],"h":[["2hqGishUSEFMBSn_","zOoZ7AWnIUQrctb-"]],"topic":"grep"},{"id":"lx-head","t":"cmd","q":"Print the first 3 lines of Documents/poem.txt.","shell":"bash","setup":[],"probe":[],"input":[],"h":[["qEoaIT0CV6V3gal3","9rx6o-1Kv3uJPMl-"]],"topic":"head"},{"id":"lx-tail","t":"cmd","q":"Print the last 2 lines of groceries.txt.","shell":"bash","setup":[],"probe":[],"input":[],"h":[["4wfc0-WJoGBa8FrN","EAxHHuO-xKJ48bVF"]],"topic":"tail"},{"id":"lx-cut","t":"cmd","q":"Print only the first column (name) of every line of Documents/grades.csv, header included.","shell":"bash","setup":[],"probe":[],"input":[],"h":[["64h2J3rY4o9nfu24","SoMLSAWsWEke8nfY"]],"topic":"cut and CSV columns"},{"id":"lx-redirect","t":"cmd","q":"Save groceries.txt sorted Z→A into a new file called reversed.txt.","shell":"bash","setup":[],"probe":["cat reversed.txt"],"input":[],"h":[["4dGyCAymbEpl4pdE","e1ygOGhbOzbCTcrl"]],"topic":"redirecting output"},{"id":"lx-mkdir","t":"cmd","q":"Create the folder ~/lab/week1 (the lab folder does not exist yet) in ONE command.","shell":"bash","setup":[],"probe":["ls -d ~/lab/week1"],"input":[],"h":[["ytI9A9MgxMuWTkXP","wngIUfDYJNiUsQ0X"]],"topic":"mkdir -p"},{"id":"lx-pwd","t":"mc","q":"What does pwd print?","o":["The current directory","Your password","The printer queue","The previous command"],"h":"QZlPx555QPpNkc18","topic":"navigation"},{"id":"lx-append","t":"mc","q":"Which symbol ADDS a line to the end of a file instead of replacing it?","o":[">>",">","|","<"],"h":"nqXKyHP4peLlqOt1","topic":"redirecting output"},{"id":"lx-sudo","t":"mc","q":"On Ubuntu, which command runs ONE command as the administrator (root)?","o":["sudo","su -c","admin","runas"],"h":"D50aPZ1eNMvwDPlD","topic":"sudo"},{"id":"lx-hidden","t":"mc","q":"What does ls -a show that plain ls hides?","o":["Files whose names start with a dot","Files owned by root","Deleted files","Files bigger than 1 MB"],"h":"xr3jaiREbrTcJP69","topic":"hidden files"},{"id":"lx-pipe","t":"mc","q":"What does the pipe | do in  sort groceries.txt | uniq ?","o":["Sends the output of sort into uniq","Runs both commands at the same time on different files","Saves the output to a file named uniq","Runs uniq only if sort fails"],"h":"BllyD2cue9aMWJTF","topic":"pipes"},{"id":"lx-abs","t":"mc","q":"Which of these is an ABSOLUTE path?","o":["/home/student/Documents","Documents/poem.txt","../Documents","./poem.txt"],"h":"preFFoRNJwzMIrEn","topic":"paths"}],"mac":[{"id":"mc-count","t":"cmd","q":"Print ONLY the number of lines in Documents/todo.txt.","shell":"zsh","setup":[],"probe":[],"input":[],"h":[["2V6NFmHni37TLm9O","7oVoRQOKnkwkIBw-"]],"topic":"counting with wc"},{"id":"mc-sortr","t":"cmd","q":"Show groceries.txt sorted in REVERSE (Z→A) order.","shell":"zsh","setup":[],"probe":[],"input":[],"h":[["6ZdkE2C2XM-W_WTX","TgUvZjCXEDqSuLa0"]],"topic":"sort"},{"id":"mc-grepc","t":"cmd","q":"Print how many lines of groceries.txt contain \"coffee\" (just the number).","shell":"zsh","setup":[],"probe":[],"input":[],"h":[["xv5FVNlSocXpEXMK","Pcx494BRcxxl7M5B"]],"topic":"grep -c"},{"id":"mc-last","t":"cmd","q":"Print the LAST line of Documents/grades.csv.","shell":"zsh","setup":[],"probe":[],"input":[],"h":[["6t06lcYqBTjvISGa","V87bj-4qucAGV7QN"]],"topic":"tail"},{"id":"mc-uniq","t":"cmd","q":"Show each item in groceries.txt once, sorted A→Z.","shell":"zsh","setup":[],"probe":[],"input":[],"h":[["tNVNwrxttfrT6nBA","FydmybDZWgG4weT-"]],"topic":"sort and uniq"},{"id":"mc-zsh","t":"mc","q":"Which shell does macOS use by default today?","o":["zsh","bash","PowerShell","cmd"],"h":"_0TURHCuti79IsnE","topic":"zsh"},{"id":"mc-home","t":"mc","q":"On a Mac, home folders live under…","o":["/Users","/home","C:\\Users","/export/home"],"h":"BQLgchCjjTzGw0Qd","topic":"paths"},{"id":"mc-brew","t":"mc","q":"How do you install the tool \"tree\" with Homebrew?","o":["brew install tree","apt install tree","pkg install tree","winget install tree"],"h":"AMeXuGKL_0JLaes0","topic":"Homebrew"},{"id":"mc-unix","t":"mc","q":"What is underneath macOS?","o":["A certified UNIX based on BSD","Linux","MS-DOS","Windows NT"],"h":"MWvIZ4ytd37mXzvk","topic":"history"},{"id":"mc-pb","t":"mc","q":"Which command copies text from the terminal to the Mac clipboard?","o":["pbcopy","clip","copy","xclip"],"h":"jBVuWzYFC0zmmSKl","topic":"macOS tools"},{"id":"mc-open","t":"mc","q":"What does  open .  do on a Mac?","o":["Opens the current folder in Finder","Opens every file in the folder","Unlocks the folder","Starts a new terminal"],"h":"4prHwvcf97_KFFTU","topic":"macOS tools"}],"cmd":[{"id":"cm-type","t":"cmd","q":"Print the contents of the file poem.txt in the Documents folder.","shell":"cmd","setup":[],"probe":[],"input":[],"h":[["u4ZX5916bI0mA2Xv","uMDhsjBzEVMkrzGy"]],"topic":"type"},{"id":"cm-sort","t":"cmd","q":"Show groceries.txt sorted A→Z.","shell":"cmd","setup":[],"probe":[],"input":[],"h":[["7oULhFwg1I1gca30","4hfNxRXmU0tjPqHb"]],"topic":"sort"},{"id":"cm-find","t":"cmd","q":"Show every line of groceries.txt that contains \"apple\".","shell":"cmd","setup":[],"probe":[],"input":[],"h":[["tc9zYajOGFiC2h3l","H2YvE4nL8MgBFViN"],["40VaF1SYosY6Jvud","SLhTWfy2rfLfe_q3"]],"topic":"find and findstr"},{"id":"cm-findc","t":"cmd","q":"Count how many lines of groceries.txt contain \"coffee\" using find.","shell":"cmd","setup":[],"probe":[],"input":[],"h":[["zWNB90ByBUsShDGJ","TlbO_KtA-tCQxQQ_"]],"topic":"find /c"},{"id":"cm-save","t":"cmd","q":"Save groceries.txt, sorted, into a new file sorted.txt.","shell":"cmd","setup":[],"probe":["type sorted.txt"],"input":[],"h":[["S-WTlOH3ZCJpcKls","iY-tNgbzG40PYM4i"]],"topic":"redirecting output"},{"id":"cm-md","t":"cmd","q":"Create a folder named Week1 inside the Documents folder.","shell":"cmd","setup":[],"probe":["dir /b /ad Documents"],"input":[],"h":[["0pVEF-5_cbfDZuCk","nHaYCds4klpIIrQ2"]],"topic":"mkdir"},{"id":"cm-switch","t":"mc","q":"How do Windows command options usually start?","o":["With a slash, like /a","With a dash, like -a","With a plus, like +a","With a dollar sign, like $a"],"h":"d18uR3LywHHia2DQ","topic":"switches"},{"id":"cm-drive","t":"mc","q":"You are in C:\\Users\\student. How do you switch to the D: drive?","o":["Type D:","cd D","cd /D","drive D"],"h":"c0h_iCbIPfQV3h8r","topic":"drives"},{"id":"cm-ip","t":"mc","q":"Which command shows your IP address on Windows?","o":["ipconfig","ifconfig","ip addr","whoami"],"h":"wN3j491J_k1pL-G4","topic":"networking"},{"id":"cm-bat","t":"mc","q":"What file extension does a Windows batch file have?","o":[".bat",".sh",".ps1",".exe"],"h":"IDY6x9LN_33RB-rL","topic":"batch files"},{"id":"cm-kill","t":"mc","q":"Which pair lists running programs and then stops one?","o":["tasklist and taskkill","ps and kill","top and stop","dir and del"],"h":"a_xDK-3CILvNE5NM","topic":"processes"},{"id":"cm-var","t":"mc","q":"How does cmd read the variable USERNAME?","o":["%USERNAME%","$USERNAME","$env:USERNAME","{USERNAME}"],"h":"H2iXhtDJ20sekVT9","topic":"variables"}],"ps":[{"id":"ps-head","t":"cmd","q":"Show only the first 3 lines of groceries.txt.","shell":"powershell","setup":[],"probe":[],"input":[],"h":[["fhnC3KLEMK-chu-F","ajEb_O4FseKpn5z7"]],"topic":"Get-Content"},{"id":"ps-uniq","t":"cmd","q":"Show the lines of groceries.txt sorted, with duplicates removed.","shell":"powershell","setup":[],"probe":[],"input":[],"h":[["6hKHoinDj_Jid87o","txAcpTtz6lAU9LLp"]],"topic":"Sort-Object"},{"id":"ps-count","t":"cmd","q":"Print ONLY the number of lines in groceries.txt.","shell":"powershell","setup":[],"probe":[],"input":[],"h":[["54tHJ-7oynyruxIZ","t-R48fu5hmOoMpQ5"]],"topic":"counting"},{"id":"ps-tail","t":"cmd","q":"Show the last 2 lines of groceries.txt.","shell":"powershell","setup":[],"probe":[],"input":[],"h":[["o1xMtYO6kE-leU7Z","GGUXmuDBK66zDcUe"]],"topic":"Get-Content"},{"id":"ps-match","t":"cmd","q":"Show only the lines of groceries.txt that contain \"apple\" (just the lines, as plain text).","shell":"powershell","setup":[],"probe":[],"input":[],"h":[["_K73jzgmYEzjt9p5","hVwqR-lCocHcuD4H"]],"topic":"Where-Object"},{"id":"ps-new","t":"cmd","q":"Create a new folder called Lab1 in your home folder.","shell":"powershell","setup":[],"probe":["Test-Path Lab1"],"input":[],"h":[["XA0NDOUQ83EmzCgD","ERoRqqkrVNelwg0F"]],"topic":"New-Item"},{"id":"ps-verb","t":"mc","q":"PowerShell command names follow which pattern?","o":["Verb-Noun, like Get-Process","noun.verb, like process.get","Single letters, like p","ALL CAPS, like GETPROCESS"],"h":"3zhgaBe0-PyS6O9U","topic":"cmdlets"},{"id":"ps-eq","t":"mc","q":"How do you write \"is equal to\" in a PowerShell comparison?","o":["-eq","==","=","equals"],"h":"0u2V6Ifz8nfY4f6b","topic":"operators"},{"id":"ps-dollar","t":"mc","q":"Inside  Where-Object { ... }, what is $_ ?","o":["The current object coming down the pipeline","The last error","The home folder","A blank variable"],"h":"wAFlE9-87QOSZSN8","topic":"pipeline"},{"id":"ps-run","t":"mc","q":"How do you run the script sysinfo.ps1 that is in the current folder?","o":[".\\sysinfo.ps1","sysinfo.ps1","run sysinfo","bash sysinfo.ps1"],"h":"qyGuJS7mhB7KrIav","topic":"scripts"},{"id":"ps-obj","t":"mc","q":"What makes PowerShell different from bash and cmd?","o":["The pipeline passes objects, not plain text","It only runs on Linux","It has no variables","It cannot read files"],"h":"oDcfs1WkqNAmbxTW","topic":"objects"},{"id":"ps-help","t":"mc","q":"Which cmdlet shows the help for Get-ChildItem?","o":["Get-Help Get-ChildItem","man --ps Get-ChildItem","help.exe Get-ChildItem","Show-Info Get-ChildItem"],"h":"C4hLREr4i351uaKI","topic":"help"}],"git":[{"id":"gt-branches","t":"cmd","q":"Inside ~/projects/hello-web, list all the branches.","shell":"gitbash","setup":["cd ~/projects/hello-web"],"probe":[],"input":[],"h":[["-ay-LgXdhhpoL3nB","Eqwpvei6nZEU21NC"]],"topic":"branches"},{"id":"gt-new","t":"cmd","q":"Inside ~/projects/hello-web, create AND switch to a new branch called test-me.","shell":"gitbash","setup":["cd ~/projects/hello-web"],"probe":["git status"],"input":[],"h":[["wG4BEqJoiz3R72_Z","5MWiyZNmMwddq2MM"]],"topic":"branches"},{"id":"gt-grep","t":"cmd","q":"Git Bash speaks Linux: show the lines of groceries.txt that contain \"an\".","shell":"gitbash","setup":[],"probe":[],"input":[],"h":[["kQcNl3iLd04aPApg","Is5XJd0SUbBqti_e"]],"topic":"bash on Windows"},{"id":"gt-sort","t":"cmd","q":"Show groceries.txt sorted with duplicates removed (the Linux way).","shell":"gitbash","setup":[],"probe":[],"input":[],"h":[["kM-YDY5jGzeYHDeQ","_WXpzUoD56nyu92z"]],"topic":"bash on Windows"},{"id":"gt-add","t":"mc","q":"You changed index.html. What must you do BEFORE git commit?","o":["git add index.html","git push","git clone","git merge"],"h":"f0Bhv2hN5tyxIEXm","topic":"staging"},{"id":"gt-commit","t":"mc","q":"What is a commit?","o":["A saved snapshot of your project with a message","A copy of the project on GitHub","A new empty branch","A deleted file"],"h":"BFyMPpgb-VNnz_u5","topic":"commits"},{"id":"gt-branch","t":"mc","q":"Why make a branch?","o":["To work on a change without disturbing main","To delete old commits","To speed up the computer","To rename the repository"],"h":"KPMYzuHFFZ40grjo","topic":"branches"},{"id":"gt-conflict","t":"mc","q":"git merge reports a CONFLICT. What do you do?","o":["Edit the file, remove the <<<<<<< markers, then git add and git commit","Delete the repository","Run git clone again","Nothing: it fixes itself"],"h":"tZNTjqzMGi8kyjWP","topic":"merging"},{"id":"gt-push","t":"mc","q":"What does git push do?","o":["Sends your commits to the remote (like GitHub)","Downloads other people's commits","Deletes the branch","Undoes the last commit"],"h":"7f3hkCzKGFqWZmKy","topic":"remotes"},{"id":"gt-clone","t":"mc","q":"Which command copies a whole repository from GitHub to your computer?","o":["git clone URL","git copy URL","git pull URL","git init URL"],"h":"qk9Vp3yIIQTXPC6u","topic":"remotes"},{"id":"gt-gitbash","t":"mc","q":"Git Bash runs on which operating system?","o":["Windows","macOS only","Solaris","MS-DOS"],"h":"xrnDDkqb0V0SGq9z","topic":"Git Bash"}],"freebsd":[{"id":"bs-tail","t":"cmd","q":"Print the last 3 lines of Documents/grades.csv.","shell":"freebsd","setup":[],"probe":[],"input":[],"h":[["ITMvZ2roWjyMgEay","1UhZNx2cYpfYKa-T"]],"topic":"tail"},{"id":"bs-count","t":"cmd","q":"Print ONLY the number of unique items in groceries.txt.","shell":"freebsd","setup":[],"probe":[],"input":[],"h":[["QjBEmmWXAagKxE8H","KEg8kicsduEwxnQJ"]],"topic":"pipelines"},{"id":"bs-yes","t":"cmd","q":"Show the lines of /etc/rc.conf that turn something on (they contain YES).","shell":"freebsd","setup":[],"probe":[],"input":[],"h":[["MkOJz5RiLVDtBhOw","ijYGFFjpwBrGf8Kx"]],"topic":"rc.conf"},{"id":"bs-ncpu","t":"cmd","q":"Ask the kernel how many CPUs it has. Print ONLY the number (sysctl hw.ncpu).","shell":"freebsd","setup":[],"probe":[],"input":[],"h":[["H2GE-96ld0tUXjFL","XWqqiZ5XK3hYHJT2"]],"topic":"sysctl"},{"id":"bs-cut","t":"cmd","q":"Print only the second column (period) of Documents/grades.csv.","shell":"freebsd","setup":[],"probe":[],"input":[],"h":[["dxrlv0JDwbglT-6N","dtIAxGF20MjZAdYD"]],"topic":"cut"},{"id":"bs-root","t":"mc","q":"FreeBSD has no sudo out of the box. How do you become root?","o":["su","pfexec","runas","admin"],"h":"Xq0UJ1Hx7cz9XA-C","topic":"root"},{"id":"bs-ports","t":"mc","q":"What is the FreeBSD Ports Collection?","o":["Recipes that build programs from source code","A list of network ports","A USB driver","A backup tool"],"h":"YKN_yPlkLA6hyNeQ","topic":"ports"},{"id":"bs-rc","t":"mc","q":"Which file decides which services start when FreeBSD boots?","o":["/etc/rc.conf","/etc/passwd","/boot/kernel","C:\\AUTOEXEC.BAT"],"h":"RFvacnLuiFsvr5fp","topic":"rc.conf"},{"id":"bs-jail","t":"mc","q":"A FreeBSD jail is…","o":["An isolated mini-system with its own files and IP address","A locked user account","A firewall rule","A deleted file"],"h":"0v9y7CAXWQay1Dk8","topic":"jails"},{"id":"bs-ps","t":"mc","q":"Which ps command works on BSD?","o":["ps aux","ps -ef","Get-Process","tasklist"],"h":"2tpSen6QGJeAkbw9","topic":"processes"},{"id":"bs-berkeley","t":"mc","q":"Where does the \"B\" in BSD come from?","o":["Berkeley — the University of California","Bell Labs","Boston","Binary"],"h":"TGSTSB13GEBFa7pU","topic":"history"}],"solaris":[{"id":"so-arch","t":"cmd","q":"Print just the processor type of this machine (uname -p).","shell":"solaris","setup":[],"probe":[],"input":[],"h":[["kghzjVb2RqPybNRr","FYT4qi0e0xJjvS2r"]],"topic":"SPARC"},{"id":"so-head","t":"cmd","q":"Print the first 4 lines of groceries.txt.","shell":"solaris","setup":[],"probe":[],"input":[],"h":[["kt7686-2kX-q8dO3","WxEh1LVSCp_S5_TO"]],"topic":"head"},{"id":"so-grep","t":"cmd","q":"Show the lines of Documents/grades.csv for students in period 3 (lines containing \",3,\").","shell":"solaris","setup":[],"probe":[],"input":[],"h":[["WvcZur0nZ5Utf8lc","rU1Szt8-WZWdATj3"]],"topic":"grep"},{"id":"so-zpool","t":"cmd","q":"Create a mirrored ZFS pool named tank from the lab disks c2t0d0 and c2t1d0 (you will need pfexec).","shell":"solaris","setup":[],"probe":["zpool status tank"],"input":[],"h":[["S-ZYMVW2zXS3pbZV","prwhjSZHlecgCLps"],["3RBOpmK7w8RkJ9aB","7Nt4TR_9TWVTZiIo"]],"topic":"ZFS"},{"id":"so-sort","t":"cmd","q":"Show the unique items of groceries.txt in A→Z order.","shell":"solaris","setup":[],"probe":[],"input":[],"h":[["609ETNXT-x0gbwPR","YNSP4-g-RluqbSZc"]],"topic":"sort"},{"id":"so-smf","t":"mc","q":"Which command explains every Solaris service that is broken and where its log is?","o":["svcs -x","systemctl --failed","Get-Service","service -e"],"h":"fLjKdXEsbiET4m7k","topic":"SMF"},{"id":"so-clear","t":"mc","q":"You fixed cups's config file. Which command takes it out of the maintenance state?","o":["pfexec svcadm clear cups","svcs -a","kill cups","zfs rollback cups"],"h":"5s1xFuWbo-AmjSE9","topic":"SMF"},{"id":"so-logs","t":"mc","q":"Where is the main Solaris system log?","o":["/var/adm/messages","/var/log/syslog","C:\\Windows\\Logs","/etc/release"],"h":"0iQMfQKW5_YmY36Y","topic":"logs"},{"id":"so-zone","t":"mc","q":"What is a Solaris zone?","o":["A separate Solaris system sharing one kernel (like a container)","A time zone setting","A disk partition","A network cable"],"h":"9lMCUCIyutThIwW9","topic":"zones"},{"id":"so-snap","t":"mc","q":"What does  zfs rollback pool/home@safe  do?","o":["Returns the files to how they were when the snapshot \"safe\" was taken","Deletes the snapshot","Makes a new snapshot","Backs up to tape"],"h":"vNuv6tK-TakdMMhw","topic":"ZFS"},{"id":"so-pfexec","t":"mc","q":"On Solaris, pfexec plays the role that ___ plays on Ubuntu.","o":["sudo","apt","grep","chmod"],"h":"EJbBxpzO6gfb6b9A","topic":"privileges"},{"id":"so-sparc","t":"mc","q":"SPARC is…","o":["Sun's own processor family, different from Intel/AMD","A file system","A shell","A web browser"],"h":"Dtzt-TYiW9qsRdyh","topic":"SPARC"}],"unix":[{"id":"ux-count","t":"cmd","q":"Print ONLY the number of lines in groceries.txt.","shell":"unix","setup":[],"probe":[],"input":[],"h":[["M6wNoI5ez5pJOrZK","GU01jbjlE-rmKmW3"]],"topic":"wc"},{"id":"ux-head","t":"cmd","q":"V7 has no head command. Print the first 3 lines of groceries.txt anyway.","shell":"unix","setup":[],"probe":[],"input":[],"h":[["tbfj24QRlY3ATKPP","yB_MX9FlrrVqgGu0"]],"topic":"working without head"},{"id":"ux-uniq","t":"cmd","q":"Show each item of groceries.txt once, in A→Z order.","shell":"unix","setup":[],"probe":[],"input":[],"h":[["S5bLeRXBO7MGr8ED","Wx_jqftdnUxvt6Il"]],"topic":"pipes"},{"id":"ux-grep","t":"cmd","q":"Show the lines of groceries.txt that contain \"ee\".","shell":"unix","setup":[],"probe":[],"input":[],"h":[["P0jjDGfE6Hh_6MqE","j-v8nULvQbHfRv9o"]],"topic":"grep"},{"id":"ux-tail","t":"cmd","q":"Print the last 2 lines of Documents/poem.txt.","shell":"unix","setup":[],"probe":[],"input":[],"h":[["OxXj1xLnJ3y8GlAT","JarNhuD3sHAGYyDX"]],"topic":"tail"},{"id":"ux-chmod","t":"cmd","q":"Make groceries.txt readable and writable ONLY by you.","shell":"unix","setup":[],"probe":["ls -l groceries.txt"],"input":[],"h":[["aboy8xQOt10ZXUD1","P1CzfPCA5Xc0jFv1"]],"topic":"permissions"},{"id":"ux-who","t":"mc","q":"Who created UNIX at Bell Labs in 1969?","o":["Ken Thompson and Dennis Ritchie","Bill Gates and Paul Allen","Linus Torvalds","Steve Jobs and Steve Wozniak"],"h":"Y4TI8ZWyBRtXfBbA","topic":"history"},{"id":"ux-ed","t":"mc","q":"What kind of editor is ed?","o":["A line editor: no screen, you type commands","A full-screen editor with menus","A graphical editor","A spreadsheet"],"h":"V_tVNtE5UBf_dRq4","topic":"ed"},{"id":"ux-bq","t":"mc","q":"In 1979, how did you put the output of date inside another command?","o":["`date` (backquotes)","$(date)","%date%","{date}"],"h":"tWLxPapdpFzsHHAC","topic":"command substitution"},{"id":"ux-home","t":"mc","q":"Why does  cd ~  fail on V7?","o":["~ for home came later, from the C shell at Berkeley","There are no home folders","cd did not exist","The ~ key was broken"],"h":"gd_HSb4BpNghEEBB","topic":"history"},{"id":"ux-pipe","t":"mc","q":"Which idea, added to UNIX in 1973, lets small programs work together?","o":["The pipe |","The mouse","Tabs","Windows"],"h":"Yg51ElPDEHbR6557","topic":"pipes"},{"id":"ux-tty","t":"mc","q":"Why are UNIX command names so short (ls, cp, mv)?","o":["People typed on slow, noisy printing terminals","Long names were illegal","To save disk space on the files","Ken Thompson disliked vowels"],"h":"ltdqWcfGEwybKhEv","topic":"history"},{"id":"ux-c","t":"mc","q":"UNIX was rewritten in 1973 in a new language invented for it. Which?","o":["C","Python","Java","BASIC"],"h":"d2DXrjzyItQ4C11S","topic":"history"}],"dos":[{"id":"ds-type","t":"cmd","q":"Print the contents of POEM.TXT.","shell":"dos","setup":["CD STUDENT"],"probe":[],"input":[],"h":[["rRWk92O7oaa7J_hM","M9pW1sa9tlqF9YxQ"]],"topic":"TYPE"},{"id":"ds-sort","t":"cmd","q":"Show GROCERY.TXT sorted A→Z.","shell":"dos","setup":["CD STUDENT"],"probe":[],"input":[],"h":[["fvSk9etzw5mvnc2B","YOnaak2OxvrIFipp"]],"topic":"SORT"},{"id":"ds-find","t":"cmd","q":"Show the lines of GROCERY.TXT that contain \"apple\".","shell":"dos","setup":["CD STUDENT"],"probe":[],"input":[],"h":[["DDaPqc3wOPccRyR7","oATM8n9H8B-lSRjq"],["vzXDYw4jXG8HnrYQ","OVWWYdsi5bh71-lr"]],"topic":"FIND"},{"id":"ds-findc","t":"cmd","q":"Count the lines of GROCERY.TXT that contain \"coffee\".","shell":"dos","setup":["CD STUDENT"],"probe":[],"input":[],"h":[["O1ErZntnctGyPWm4","3B-AoJu_Y5txHQJN"]],"topic":"FIND /C"},{"id":"ds-save","t":"cmd","q":"Save GROCERY.TXT sorted Z→A into a new file called ZTOA.TXT.","shell":"dos","setup":["CD STUDENT"],"probe":["TYPE ZTOA.TXT"],"input":[],"h":[["qAFBoEnykgHnZU2q","fhszW1xODmcgei0_"]],"topic":"redirection"},{"id":"ds-md","t":"cmd","q":"Make a directory called HOMEWORK.","shell":"dos","setup":["CD STUDENT"],"probe":["DIR /B /AD"],"input":[],"h":[["yzhv0UB43_J36U4H","LPTQTnNXcI12Zokv"]],"topic":"MD"},{"id":"ds-83","t":"mc","q":"MS-DOS file names follow the \"8.3\" rule. What does it mean?","o":["Up to 8 letters, a dot, and a 3-letter extension","8 files per folder, 3 folders deep","Version 8.3 of DOS","8 KB files, 3 MB disks"],"h":"M5tppTuz9VahMqjZ","topic":"8.3 names"},{"id":"ds-bad","t":"mc","q":"DOS says \"Bad command or file name\". What does it mean?","o":["It found no program by that name in the current folder or on the PATH","The file is damaged","You are not allowed to run it","The disk is full"],"h":"6IK6MQ94ySZDCh6z","topic":"PATH"},{"id":"ds-autoexec","t":"mc","q":"What is AUTOEXEC.BAT?","o":["A batch file that runs every time the PC starts","The DOS kernel","A virus","A game"],"h":"qo698LUV-LY0V7XE","topic":"AUTOEXEC.BAT"},{"id":"ds-doskey","t":"mc","q":"In DOS, the up-arrow key does nothing until you load…","o":["DOSKEY","HIMEM","EDIT","MEM"],"h":"2mMqo9AqO54pSPvx","topic":"DOSKEY"},{"id":"ds-640","t":"mc","q":"How much \"conventional memory\" did DOS programs have to fit in?","o":["640 KB","640 MB","64 GB","6.4 KB"],"h":"CRNZf7BOsHL7Pue4","topic":"memory"},{"id":"ds-heir","t":"mc","q":"Which modern Windows program is DOS's descendant?","o":["cmd.exe (Command Prompt)","Git Bash","Linux","zsh"],"h":"MGj_LKDddsUWgtpm","topic":"history"},{"id":"ds-and","t":"mc","q":"How do you run two commands on one line in MS-DOS?","o":["You can't — one command per line (use a .BAT file)","A && B","A ; B","A & B"],"h":"eCHbp43WWfI3Y0LA","topic":"batch files"}],"automation":[{"id":"au-report","t":"cmd","q":"From ~/automation, run grade_report.py on data/grades.csv.","shell":"bash","setup":["cd ~/automation"],"probe":[],"input":[],"h":[["sYK6fhF8nqFOu4nW","zkPWFGZ9-6Cb08UO"]],"topic":"running a script on a CSV"},{"id":"au-curve","t":"cmd","q":"Run grade_report.py on data/grades.csv with a 3-point curve.","shell":"bash","setup":["cd ~/automation"],"probe":[],"input":[],"h":[["pES-UcmeIyUblWns","irchpLIrYq4B-3vo"]],"topic":"arguments"},{"id":"au-weather","t":"cmd","q":"Run weather_stats.py on data/weather.csv for Cumming only.","shell":"bash","setup":["cd ~/automation"],"probe":[],"input":[],"h":[["ctn8nF6rs8dYunoo","LQ5xhKLQ2mRcKGek"]],"topic":"arguments"},{"id":"au-inv","t":"cmd","q":"Check which school-store items need reordering (inventory_check.py on data/inventory.csv).","shell":"bash","setup":["cd ~/automation"],"probe":[],"input":[],"h":[["ZF9RXy_bCNrfRT23","tfV1386kIxxWDTnP"]],"topic":"running a script on a CSV"},{"id":"au-save","t":"cmd","q":"Run sales_total.py on data/sales.csv and save what it prints into totals.txt (nothing on screen).","shell":"bash","setup":["cd ~/automation"],"probe":["cat totals.txt"],"input":[],"h":[["Dt05cOQJIfsVj1AL","muxPaUB08-Kcrj-C"]],"topic":"saving output"},{"id":"au-attend","t":"cmd","q":"Summarize data/attendance.csv with attendance_summary.py.","shell":"bash","setup":["cd ~/automation"],"probe":[],"input":[],"h":[["jdHfqm_E3GtQgqCX","DKkh6_tTBTBc_Qg2"]],"topic":"running a script on a CSV"},{"id":"au-arg","t":"mc","q":"In  python3 hello.py Ada , what is \"Ada\"?","o":["An argument passed to the script","The name of the script","A Python module","An error"],"h":"cdw_w5OZ7W_oUWpb","topic":"arguments"},{"id":"au-exit","t":"mc","q":"A script ran successfully. What exit code did it return?","o":["0","1","-1","200"],"h":"bHkvlOoYfXoLqkTq","topic":"exit codes"},{"id":"au-and","t":"mc","q":"What does  python3 check.py data.csv && cat report.txt  do?","o":["Prints report.txt only if check.py succeeded","Runs both at the same time","Saves check.py into report.txt","Always prints report.txt"],"h":"hiX4hvbv6NCAbfDh","topic":"exit codes"},{"id":"au-append","t":"mc","q":"You want to ADD a row to data/inventory.csv. Which is safe?","o":["echo \"erasers,supplies,2,10,0.50\" >> data/inventory.csv","echo \"erasers,supplies,2,10,0.50\" > data/inventory.csv","rm data/inventory.csv","cat data/inventory.csv > erasers"],"h":"Z2abofg5oAEjGTD2","topic":"redirecting output"},{"id":"au-csv","t":"mc","q":"What is a CSV file?","o":["A table saved as plain text, with commas between columns","A compressed folder","A Python program","A picture"],"h":"jdU4UcsAq7o-Na8L","topic":"CSV"},{"id":"au-cron","t":"mc","q":"Which UNIX tool runs a script automatically every morning?","o":["cron","grep","chmod","ssh"],"h":"dpn3kNDl__xboUV3","topic":"scheduling"},{"id":"au-read","t":"mc","q":"Before running a script someone sent you, you should…","o":["Read it first (cat script.py)","Run it as root right away","Delete it","Rename it"],"h":"zefaeHXQSZG0qPwA","topic":"safety"}],"raid":[{"id":"rd-md","t":"cmd","q":"Create a RAID 1 mirror called /dev/md0 from the lab disks /dev/sdc and /dev/sdd.","shell":"bash","setup":[],"probe":["grep -c raid1 /proc/mdstat"],"input":["student","y"],"h":[["-dNTyItHF79SmmEr","tfiWzT3Z43vDJsyQ"],["JyztuUdZKPW-NChH","2OreD9jBzb89tlJ8"]],"topic":"mdadm"},{"id":"rd-ps","t":"cmd","q":"Bring Disk 3 online.","shell":"powershell","setup":[],"probe":["(Get-Disk -Number 3).OperationalStatus"],"input":[],"h":[["DO6vRXaWilZvlXpm","xwTagZdn7QoWa8bs"]],"topic":"Set-Disk"},{"id":"rd-zfs","t":"cmd","q":"Create a ZFS mirror pool called safe from c2t0d0 and c2t1d0.","shell":"solaris","setup":[],"probe":["zpool list"],"input":[],"h":[["OV7DA_4Nme2N9hoU","VVBx6I2wKhdD1sUu"],["cFO0xPthIQyuIQW1","qUXHH-jC2DfNs1Ji"]],"topic":"ZFS mirrors"},{"id":"rd-ro","t":"cmd","q":"Make Disk 4 read-only.","shell":"powershell","setup":[],"probe":["(Get-Disk -Number 4).IsReadOnly"],"input":[],"h":[["uD_HmpTRHkyaLpLa","uvBb7CR2fFE1VGFI"]],"topic":"Set-Disk"},{"id":"rd-1","t":"mc","q":"Two 1 TB disks in RAID 1 (mirror) give you how much space?","o":["1 TB","2 TB","500 GB","4 TB"],"h":"5HzxYBGirf2kUsXA","topic":"RAID levels"},{"id":"rd-0","t":"mc","q":"Two 1 TB disks in RAID 0 (stripe): one disk dies. What happens?","o":["Everything on the array is lost","Nothing: the other disk has a copy","Half the files are lost","It slows down a little"],"h":"Iny6CFv3DeViDzEd","topic":"RAID levels"},{"id":"rd-5","t":"mc","q":"What is the smallest number of disks for RAID 5?","o":["3","2","1","5"],"h":"qkPimwaRPTVkvKuR","topic":"RAID levels"},{"id":"rd-deg","t":"mc","q":"/proc/mdstat shows [2/1] [_U]. What does it mean?","o":["The mirror is degraded: one disk is missing or failed","The array is perfect","The array is 50% full","It is RAID 0"],"h":"ASvK1_F9zHo91u48","topic":"monitoring"},{"id":"rd-backup","t":"mc","q":"Why is RAID NOT a backup?","o":["Deleting a file deletes it on every disk at once","RAID disks are slower","RAID cannot store photos","RAID only works on Windows"],"h":"mLxgMLK-Tr1p13pb","topic":"backups"},{"id":"rd-mkfs","t":"mc","q":"You built /dev/md0. What must you do before saving files on it?","o":["Make a file system (mkfs) and mount it","Reboot","Run apt update","Nothing"],"h":"SN6MyMvXCi0zuXZw","topic":"file systems"},{"id":"rd-pool","t":"mc","q":"In Windows Storage Spaces, which resiliency is like RAID 1?","o":["Mirror","Simple","Parity","Primordial"],"h":"xSvVWRCveGEfpF5S","topic":"Storage Spaces"}],"history":[{"id":"hi-unix","t":"mc","q":"Where and when was UNIX created?","o":["Bell Labs, 1969","Microsoft, 1981","Berkeley, 1991","Finland, 1991"],"h":"ih8j2W5-XJQo-u1Z","topic":"UNIX"},{"id":"hi-linux","t":"mc","q":"Who wrote the first Linux kernel, as a student, in 1991?","o":["Linus Torvalds","Dennis Ritchie","Bill Gates","Richard Stallman"],"h":"Snxx0UekDVY_Wrd-","topic":"Linux"},{"id":"hi-gnu","t":"mc","q":"Linux is a kernel. Most of the classic tools around it (bash, gcc, coreutils) came from which project?","o":["GNU","BSD","Windows","Solaris"],"h":"EELE1_bYYAfOJKAB","topic":"Linux"},{"id":"hi-mac","t":"mc","q":"macOS descends mostly from…","o":["BSD UNIX (via NeXTSTEP and FreeBSD)","MS-DOS","Linux","Solaris"],"h":"j7aCS1Hs9CMYYLyE","topic":"BSD"},{"id":"hi-dos","t":"mc","q":"MS-DOS was based on an earlier system that gave it drive letters and DIR. Which?","o":["CP/M","UNIX","Multics","Solaris"],"h":"Q-2M19Bxc00Gta9i","topic":"DOS"},{"id":"hi-cmd","t":"mc","q":"Which shell is MS-DOS's direct descendant?","o":["cmd.exe","bash","ksh","zsh"],"h":"6K-9-GhSa22bPQHF","topic":"DOS"},{"id":"hi-ps","t":"mc","q":"PowerShell (2006) changed the command line by…","o":["Passing objects instead of text through the pipeline","Removing pipes","Using only a mouse","Running only on Linux"],"h":"5jK3HKfBo3dmEoXU","topic":"PowerShell"},{"id":"hi-pipe","t":"mc","q":"Which feature did MS-DOS 2.0 borrow from UNIX?","o":["Pipes | and redirects >","The / root folder","Users and passwords","Lowercase commands"],"h":"2d9W0-mDWAgwL1-N","topic":"DOS"},{"id":"hi-sysv","t":"mc","q":"Solaris belongs to which UNIX branch?","o":["System V (AT&T)","BSD only","Linux","DOS"],"h":"mT5k7r5nPZP70tGI","topic":"System V"},{"id":"hi-ksh","t":"mc","q":"Which shell introduced $( ) command substitution, later copied by bash and zsh?","o":["The Korn shell (ksh)","COMMAND.COM","The Bourne shell of V7","PowerShell"],"h":"7LcrIJP8gFkW8w16","topic":"shells"},{"id":"hi-posix","t":"mc","q":"What is POSIX?","o":["A standard so UNIX-like systems behave the same way","A kind of disk","A Windows command","A programming language"],"h":"s0Oh7hFnapzZTflv","topic":"standards"},{"id":"hi-wsl","t":"mc","q":"WSL (2016) lets Windows…","o":["Run real Linux programs","Run MS-DOS games","Run macOS","Run Solaris"],"h":"ZjhZEuWl9sRHlszH","topic":"today"},{"id":"hi-android","t":"mc","q":"Which of these runs the Linux kernel?","o":["Android phones","MS-DOS","Windows 95","The original Macintosh"],"h":"nBioudWASi8f_mHz","topic":"Linux"},{"id":"hi-slash","t":"mc","q":"Why does Windows use \\ in paths while UNIX uses / ?","o":["DOS already used / for options, so it picked \\ for folders","Bill Gates was left-handed","UNIX copied Windows","\\ is faster to type"],"h":"SGhuMdPfeAIt56vU","topic":"DOS"}]};
 })();
 
 // ---- ui-core.js ----
@@ -18795,6 +19169,7 @@ export EDITOR=nano
         <button class="tool-card" data-tool="cheat"><span>📘</span><b>Interactive Cheat Sheet</b><span class="ux-dim">${TX.reference.TASKS.length} tasks × 8 systems, each with ▶ Run</span></button>
         <button class="tool-card" data-tool="history"><span>🌳</span><b>History & Family Tree</b><span class="ux-dim">From UNIX (1969) and CP/M to today</span></button>
         <button class="tool-card" data-tool="automation"><span>🤖</span><b>Automation Lab</b><span class="ux-dim">Ready-made Python scripts + CSV data</span></button>
+        <button class="tool-card" data-tool="srvtest"><span>🔒</span><b>Server Provisioning Test</b><span class="ux-dim">Git Bash · ${TX.serverTest.minutes} minutes · password from your teacher</span></button>
         <button class="tool-card" data-tool="badges"><span>🏅</span><b>Badges</b><span class="ux-dim">${Object.keys(st.badges).length}/${UI.BADGES.length} earned</span></button>
       </div>
       ${TX.SHELL_ERAS.map(([era, label]) => `<h2 class="home-h">${label}</h2><div class="launch-grid">${TX.SHELL_ORDER.filter((k) => TX.SHELLS[k].era === era).map(shellCard).join('')}</div>`).join('')}
@@ -18813,7 +19188,7 @@ export EDITOR=nano
       if (t.closest('#home-student')) return st.name ? UI.studentMenu() : UI.welcome();
       if (t.closest('#home-check')) return UI.checkFileFlow();
       const tool = t.closest('[data-tool]');
-      if (tool) { const k = tool.dataset.tool; if (k === 'cheat') return UI.openCheatSheet(); if (k === 'history') return UI.openHistory(); if (k === 'badges') return UI.showBadges(); if (k === 'automation') return UI.practice('automation'); }
+      if (tool) { const k = tool.dataset.tool; if (k === 'cheat') return UI.openCheatSheet(); if (k === 'history') return UI.openHistory(); if (k === 'badges') return UI.showBadges(); if (k === 'automation') return UI.practice('automation'); if (k === 'srvtest') return TX.app.openServerTest(); }
       const b = t.closest('button[data-guide],button[data-practice],button[data-test],button[data-cert],button[data-history]');
       if (!b) return;
       if (b.dataset.guide) UI.showGuide(TX.lessons.byId(b.dataset.guide));
@@ -19145,6 +19520,12 @@ export EDITOR=nano
     del(k) { try { localStorage.removeItem('tx.' + k); } catch (e) { /* ignore */ } },
   };
 
+  // Git Bash server test: the start password and the hidden teacher command are stored only as SHA-256 hashes.
+  const TEST_KEY = 'txe.srvtest';
+  const PW_HASH = '735701f285cb9253fcff9649a0f7a09f27e5b5967030ded8baba4c5731683636';
+  const SECRET_HASH = '9b60e5c375c1cdf607b310c02a718a71cb281fd63245268a216479a4ac48bafd';
+  const fmtClock = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+
   // ------------------------------------------------------------------ themes
   const TANGO = ['#2E3436', '#CC0000', '#4E9A06', '#C4A000', '#3465A4', '#75507B', '#06989A', '#D3D7CF', '#555753', '#EF2929', '#8AE234', '#FCE94F', '#729FCF', '#AD7FA8', '#34E2E2', '#EEEEEC'];
   const CAMPBELL = ['#0C0C0C', '#C50F1F', '#13A10E', '#C19C00', '#0037DA', '#881798', '#3A96DD', '#CCCCCC', '#767676', '#E74856', '#16C60C', '#F9F1A5', '#3B78FF', '#B4009E', '#61D6D6', '#F2F2F2'];
@@ -19190,6 +19571,7 @@ export EDITOR=nano
       this.pane.dataset.os = this.def.os;
       this.pane.innerHTML = windowBar(this.def.os) + '<div class="term-host"></div>';
       this.term = new TX.Terminal(this.pane.querySelector('.term-host'));
+      this.term.onUserPaste = (text, how) => app.recordPaste(this, text, how);
       this.stack = [];
       this.gen = 0;
       this.pane.querySelector('.wb-close').addEventListener('click', () => app.closeTab(this));
@@ -19208,7 +19590,12 @@ export EDITOR=nano
       this.stack.push(sh);
       if (ssh && sh.kind === 'posix') {
         const m = sh.m;
-        if (sh.wsl) this.term.write(`Welcome to Ubuntu 24.04.1 LTS (GNU/Linux 5.15.153.1-microsoft-standard-WSL2 x86_64)\n\n * Documentation:  https://help.ubuntu.com\n\n${C.dim('(WSL: you are now in Linux inside Windows. Type exit to go back.)')}\n\n`);
+        if (m.key === 'server') {
+          if (this.kind === 'gitbash') this.app.logCommand('server', '#login');
+          const x = m.extra || {};
+          const v4 = TX.netLinks(m).filter((l) => l.up && l.carrier).map((l) => l.addrs.map((a) => `  IPv4 address for ${l.name}: ${a.ip}`).join('\n')).filter(Boolean).join('\n');
+          this.term.write(`Welcome to Ubuntu 24.04 LTS (GNU/Linux ${m.hw.kernel} x86_64)\n\n * Documentation:  https://help.ubuntu.com\n * Management:     https://landscape.canonical.com\n * Support:        https://ubuntu.com/pro\n\n System information as of ${TX.unixDate(Date.now())}\n\n  System load:  ${m.load()[0].toFixed(2)}              Processes:             ${m.procs.length + 96}\n  Usage of /:   18.4% of 36.2GB    Users logged in:       0\n  Memory usage: ${m.procs.some((p) => p.hog) ? 41 : 9}%\n  Swap usage:   0%\n${v4}\n\n${x.aptUpgraded ? '' : 'Expanded Security Maintenance for Applications is not enabled.\n\n12 updates can be applied immediately.\nTo see these additional updates run: apt list --upgradable\n\n'}Last login: ${TX.unixDate(Date.now() - 3600000 * 40).replace(/ EDT/, '')} from 192.168.1.105\n`);
+        } else if (sh.wsl) this.term.write(`Welcome to Ubuntu 24.04.1 LTS (GNU/Linux 5.15.153.1-microsoft-standard-WSL2 x86_64)\n\n * Documentation:  https://help.ubuntu.com\n\n${C.dim('(WSL: you are now in Linux inside Windows. Type exit to go back.)')}\n\n`);
         else this.term.write((m.kind === 'linux' ? `Welcome to Ubuntu 24.04.1 LTS (GNU/Linux ${m.hw.kernel} x86_64)\n\n * Documentation:  https://help.ubuntu.com\n\nLast login: ${TX.unixDate(Date.now() - 3600000 * 20).replace(/ EDT/, '')} from 192.168.1.57\n` : `Last login: ${TX.unixDate(Date.now() - 3600000 * 5).replace(/ EDT \d+$/, '')} from 192.168.1.42\n`));
       } else if (sh.banner && sh.kind !== 'posix') this.term.write(sh.banner());
       this.refreshTitle();
@@ -19236,6 +19623,7 @@ export EDITOR=nano
         line = await this.term.readLine({ prompt: sh.prompt(), history: old ? [] : sh.history, completer: sh.completer && !old ? (b, p) => sh.completer(b, p) : null, highlight: hl, onEOF: sh.kind === 'posix', escClears: sh.kind !== 'posix' });
         if (gen !== this.gen) break;
         if (line === null) continue;
+        if (this.app.isSecret(line)) { await this.app.runSecret(this); continue; }
         if (line === '\x04') { line = 'exit'; this.term.write(sh.kind === 'posix' && sh.flavor !== 'zsh' ? 'exit\n' : '\n'); }
         if (sh.kind === 'posix') {
           while (TX.posixNeedsMore(line)) {
@@ -19251,6 +19639,7 @@ export EDITOR=nano
           if (H[H.length - 1] !== line) H.push(line);
           if (H.length > 1000) H.shift();
           this.app.logCommand(this.trackKey(), line.trim());
+          if (this.kind === 'gitbash' && sh.m && sh.m.key === 'server') this.app.logCommand('server', line.trim());
         }
         try {
           if (sh.kind === 'ps') await sh.exec(line);
@@ -19353,6 +19742,8 @@ export EDITOR=nano
       if (this.sessions.length) this.activate(this.sessions[0]); else this.showLauncher(true);
       this.renderStudent();
       if (!UI.state.name) setTimeout(() => UI.welcome(), 300);
+      this.testTimer = setInterval(() => this.tickTest(), 1000);
+      this.tickTest();
       window.addEventListener('beforeunload', () => { this.saveNow(); UI.saveNow(); });
       document.addEventListener('visibilitychange', () => { if (document.hidden) this.saveNow(); });
     },
@@ -19371,6 +19762,7 @@ export EDITOR=nano
           if (saved.hostname) m.net.hostname = saved.hostname;
           if (saved.extra) m.extra = saved.extra;
           if (saved.services) m.services = saved.services;
+          if (saved.procs) { m.procs = saved.procs; m.nextPid = Math.max(m.nextPid, ...m.procs.map((p) => p.pid + 1)); }
         } catch (e) { console.warn('Could not restore machine', kind, e); m = null; }
       }
       if (!m) {
@@ -19410,7 +19802,8 @@ export EDITOR=nano
       clearTimeout(this.saveTimer);
       Object.keys(this.machines).forEach((k) => {
         const m = this.machines[k];
-        const ok = store.set('fs.' + k, { root: m.vfs.root, installed: [...m.installed], users: m.users, disks: m.disks, hostname: m.net.hostname, extra: m.extra, services: m.family === 'unix' && m.kind !== 'linux' && m.kind !== 'mac' ? m.services : undefined });
+        const server = k === 'server'; // the test server also keeps its processes (a killed process stays dead)
+        const ok = store.set('fs.' + k, { root: m.vfs.root, installed: [...m.installed], users: m.users, disks: m.disks, hostname: m.net.hostname, extra: m.extra, services: server || (m.family === 'unix' && m.kind !== 'linux' && m.kind !== 'mac') ? m.services : undefined, procs: server ? m.procs : undefined });
         if (!ok && !this.warnedQuota) { this.warnedQuota = true; this.toast('⚠️ Browser storage is full — changes may not be saved. Try reset-machine.'); }
       });
       store.set('remotes', TX.gitRemotes);
@@ -19466,6 +19859,7 @@ export EDITOR=nano
     onSessionExit(s) { this.closeTab(s); },
     afterCommand(s) {
       this.checkMissions(s);
+      this.checkTest();
       this.save();
     },
 
@@ -19493,6 +19887,176 @@ export EDITOR=nano
       else this.toast(`🏁 ${won.length} missions complete: <b>${won.slice(0, 3).map(([mi]) => TX.escapeHtml(mi.title)).join(', ')}${won.length > 3 ? ', …' : ''}</b> <span class="xp">+${won.reduce((a, [, x]) => a + x, 0)} XP</span>`, true);
       this.confetti();
       this.renderDrawer();
+    },
+
+    // ---------------- Git Bash server provisioning test
+    // Stored outside the "tx." prefix so Settings → "Reset everything" cannot be used to restart the clock.
+    testState() {
+      if (!this._test) { try { this._test = JSON.parse(localStorage.getItem(TEST_KEY) || 'null'); } catch (e) { this._test = null; } }
+      if (!this._test) this._test = { started: 0, attempts: 0, done: {}, pastes: [], cheat: [] };
+      return this._test;
+    },
+    saveTest() { try { localStorage.setItem(TEST_KEY, JSON.stringify(this._test)); } catch (e) { /* storage full */ } },
+    testDeadline() { const t = this.testState(); return t.started ? t.started + TX.serverTest.minutes * 60000 : 0; },
+    testAllDone() { const t = this.testState(); return TX.serverTest.list.every((o) => t.done[o.id]); },
+    testRunning() { const t = this.testState(); return !!t.started && Date.now() < this.testDeadline() && !this.testAllDone(); },
+    startTest(pw, msgEl) {
+      if (TX.sha256(String(pw || '')) !== PW_HASH) { if (msgEl) { msgEl.textContent = 'Wrong password.'; msgEl.hidden = false; } return; }
+      const t = this.testState();
+      if (t.started) { this.renderDrawer(); return; }
+      // close any shells still connected to the old server, then build a brand-new one
+      this.wipeServer();
+      this.log.server = [];
+      Object.assign(t, { started: Date.now(), attempts: (t.attempts || 0) + 1, done: {}, pastes: [], cheat: [] });
+      this.saveTest();
+      this.gbView = 'test';
+      const gb = this.sessions.find((s) => s.kind === 'gitbash');
+      if (gb) this.activate(gb); else this.newTab('gitbash');
+      this.renderDrawer();
+      this.tickTest();
+      this.toast('🔒 Server test started — 30 minutes. Good luck!', true);
+    },
+    // Home-page card: open Git Bash with the test panel showing.
+    openServerTest() {
+      this.gbView = 'test';
+      const gb = this.sessions.find((x) => x.kind === 'gitbash');
+      if (gb) { this.activate(gb); this.hideLauncher(); } else this.newTab('gitbash');
+      this.toggleDrawer('missions', true);
+    },
+    // Disconnect every shell that is logged into srv-test and rebuild the server from factory state.
+    wipeServer(except) {
+      this.sessions.forEach((x) => {
+        const i = x.stack.findIndex((sh) => sh.m && sh.m.key === 'server');
+        if (i <= 0) return;
+        x.stack.length = i;
+        if (x === except) return;
+        x.term.write('\nConnection to srv-test closed by remote host.\n');
+        if (x.term.pending) { const p = x.term.pending; x.term.pending = null; x.term.inEl.innerHTML = ''; p.resolve(null); }
+      });
+      store.del('fs.server');
+      delete this.machines.server;
+    },
+    checkTest() {
+      const t = this.testState();
+      if (!this.testRunning()) return;
+      const ctxM = this.machine('server');
+      const ctx = { log: this.log.server || [], m: ctxM, vfs: ctxM.vfs, x: ctxM.extra || (ctxM.extra = {}) };
+      let won = 0;
+      TX.serverTest.list.forEach((o) => {
+        if (t.done[o.id]) return;
+        let ok = false;
+        try { ok = o.check(ctx); } catch (e) { ok = false; }
+        if (ok) { t.done[o.id] = Date.now(); won++; }
+      });
+      if (!won) return;
+      this.saveTest();
+      if (this.testAllDone()) { this.toast('✅ All objectives complete. Raise your hand!', true); this.confetti(); }
+      else this.toast(`✓ ${won > 1 ? won + ' objectives' : 'Objective'} complete`);
+      this.renderDrawer();
+    },
+    tickTest() {
+      const el = $('#test-timer');
+      const t = this.testState();
+      const running = this.testRunning();
+      if (el) {
+        el.hidden = !t.started;
+        if (t.started) {
+          const left = Math.max(0, this.testDeadline() - Date.now());
+          el.textContent = this.testAllDone() ? '✅ Test done' : left ? '⏱ ' + fmtClock(left) : '⏰ Time’s up';
+          el.classList.toggle('low', running && left < 5 * 60000);
+          el.classList.toggle('over', !running);
+        }
+      }
+      if (this._wasRunning && !running && !this.testAllDone()) { this.toast('⏰ Time is up! Stop typing and raise your hand.', true); this.renderDrawer(); }
+      if (running && this.drawerTab === 'missions' && $('#drawer').classList.contains('open')) { const c = $('#t-clock'); if (c) c.textContent = fmtClock(Math.max(0, this.testDeadline() - Date.now())); }
+      this._wasRunning = running;
+    },
+    recordPaste(s, text, how) {
+      if (!this.testRunning()) return;
+      const t = this.testState();
+      t.pastes.push({ at: Date.now() - t.started, how, tab: s.title || s.def.label, text: String(text).slice(0, 300) });
+      if (t.pastes.length > 200) t.pastes.shift();
+      this.saveTest();
+    },
+    noteCheatInsert(cmd) {
+      if (!this.testRunning()) return;
+      const t = this.testState();
+      t.cheat.push({ at: Date.now() - t.started, cmd });
+      if (t.cheat.length > 200) t.cheat.shift();
+      this.saveTest();
+    },
+    testHTML() {
+      const T = TX.serverTest;
+      const t = this.testState();
+      const esc = TX.escapeHtml;
+      if (!t.started) {
+        return `<div class="m-head"><div class="m-title">${esc(T.title)}</div>
+          <p class="m-note">${T.minutes} minutes · ${T.list.length} objectives · <b>no hints</b>. You may use the <b>Quick reference</b> tab, the Interactive Cheat Sheet and <code>man</code> pages. Work from a <b>Git Bash</b> tab. The clock starts when you press Start and cannot be paused.</p></div>
+          <div class="t-start"><label for="t-pw">Test password</label><input id="t-pw" type="password" autocomplete="off" spellcheck="false" placeholder="from your teacher"><button id="t-start" class="pill">Start test</button><p id="t-msg" class="t-msg" hidden></p></div>`;
+      }
+      const running = this.testRunning();
+      const all = this.testAllDone();
+      const n = T.list.filter((o) => t.done[o.id]).length;
+      const left = Math.max(0, this.testDeadline() - Date.now());
+      const banner = all ? '<div class="t-banner ok">✅ All objectives complete. Raise your hand so your teacher can check your work.</div>'
+        : !running ? '<div class="t-banner bad">⏰ Time is up. Stop typing and raise your hand.</div>' : '';
+      return `<div class="m-head"><div class="m-title">${esc(T.title)}</div>
+        <div class="t-clockrow"><span class="t-clock" id="t-clock">${running ? fmtClock(left) : all ? 'Done' : '0:00'}</span><span>${n}/${T.list.length} complete</span></div>
+        <div class="m-progress"><div class="m-bar"><span style="width:${Math.round((n / T.list.length) * 100)}%"></span></div></div>
+        <p class="m-note">Server: <code>srv-test</code> (192.168.1.50) · login <code>student</code> / <code>student</code>. Objectives can be done in any order. No hints: use the Quick reference tab or <code>man</code>.</p></div>${banner}
+        <ol class="m-list t-list">${T.list.map((o, i) => { const d = !!t.done[o.id]; return `<li class="m-item ${d ? 'done' : ''}"><div class="t-row"><span class="m-dot">${d ? '✓' : i + 1}</span><div><div class="m-name">${esc(o.title)}</div><p>${esc(o.text)}</p></div></div></li>`; }).join('')}</ol>`;
+    },
+    isSecret(line) { const v = String(line).trim().toLowerCase(); return v.length > 5 && v.length < 20 && TX.sha256(v) === SECRET_HASH; },
+    async runSecret(s) {
+      const term = s.term;
+      const pw = await term.readLine({ prompt: 'Password: ', hidden: true, history: [] });
+      if (pw === null || TX.sha256(pw) !== PW_HASH) { await new Promise((r) => setTimeout(r, 1200)); term.write('Access denied.\n'); return; }
+      term.write(this.testReport() + '\n');
+      const t = this.testState();
+      if (!t.started) return;
+      const ans = await term.readLine({ prompt: C.yellow('Reset the test so the next student can start fresh? [y/N] '), history: [] });
+      if (ans && /^y/i.test(ans.trim())) {
+        this._test = { started: 0, attempts: 0, done: {}, pastes: [], cheat: [] };
+        this.saveTest();
+        this.wipeServer(s); this.log.server = [];
+        this.gbView = null;
+        this.renderDrawer(); this.tickTest();
+        term.write(C.green('Test reset. The server is back to factory state and the timer is cleared.') + '\n');
+      }
+    },
+    testReport() {
+      const T = TX.serverTest;
+      const t = this.testState();
+      const W = 66;
+      const line = (ch) => C.cyan(ch.repeat(W));
+      const out = [line('═'), C.bold('  ' + T.title.toUpperCase() + ' — RESULTS'), line('═')];
+      if (!t.started) { out.push('  The test has not been started on this computer.', line('═')); return out.join('\n'); }
+      const ok = T.list.filter((o) => t.done[o.id]);
+      const all = ok.length === T.list.length;
+      const lastDone = Math.max(0, ...Object.values(t.done));
+      const end = all ? lastDone : Math.min(Date.now(), this.testDeadline());
+      const status = all ? C.style(['bold', 'green'], 'FINISHED — all objectives complete') : this.testRunning() ? C.yellow(`IN PROGRESS — ${fmtClock(this.testDeadline() - Date.now())} left`) : C.red('TIME EXPIRED');
+      const d = new Date(t.started);
+      out.push(`  Date:        ${d.toDateString()}`, `  Started:     ${d.toLocaleTimeString()}`, `  Time used:   ${fmtClock(end - t.started)} of ${T.minutes}:00`, `  Status:      ${status}`, `  Starts on this computer: ${t.attempts}${t.attempts > 1 ? C.yellow('  (restarted — ask why)') : ''}`, `  Commands typed on the server: ${(this.log.server || []).filter((x) => x !== '#login').length}`, '');
+      T.list.forEach((o, i) => {
+        const done = t.done[o.id];
+        const name = `${String(i + 1).padStart(2)}. ${o.title} `;
+        out.push(`  ${done ? C.green('[✔]') : C.red('[✘]')} ${name}${C.dim('.'.repeat(Math.max(2, 44 - name.length)))} ${done ? fmtClock(done - t.started) : C.dim('--:--')}`);
+      });
+      const pct = Math.round((ok.length / T.list.length) * 100);
+      out.push('', `  ${C.bold('SCORE:')} ${C.bold(`${ok.length} / ${T.list.length}`)}  (${pct}%)`);
+      if (all) out.push('', C.style(['bold', 'green'], '  ★ ★ ★  ALL OBJECTIVES COMPLETE  ★ ★ ★'));
+      out.push('', C.bold('  PASTING'));
+      if (!t.pastes.length) out.push(C.green('  ✔ No pasting detected.'));
+      else {
+        out.push(C.style(['bold', 'red'], `  ⚠ ${t.pastes.length} paste${t.pastes.length > 1 ? 's' : ''} detected:`));
+        t.pastes.slice(-15).forEach((p) => out.push(`    ${fmtClock(p.at).padStart(5)}  ${p.how} in ${p.tab}: ${C.yellow(JSON.stringify(TX.trunc ? TX.trunc(p.text.replace(/\n/g, '⏎'), 60) : p.text.slice(0, 60)))}`));
+        if (t.pastes.length > 15) out.push(C.dim(`    … ${t.pastes.length - 15} earlier pastes not shown`));
+      }
+      out.push(`  Cheat-sheet click-to-insert (allowed): ${t.cheat.length}`);
+      t.cheat.slice(-8).forEach((p) => out.push(C.dim(`    ${fmtClock(p.at).padStart(5)}  ${p.cmd}`)));
+      out.push(line('═'));
+      return out.join('\n');
     },
 
     // ---------------- UI building
@@ -19601,6 +20165,16 @@ export EDITOR=nano
       this.renderStudent();
     },
     missionsHTML() {
+      const track = this.active ? this.active.trackKey() : 'bash';
+      if (track === 'gitbash') {
+        const view = this.gbView || (this.testState().started ? 'test' : 'missions');
+        const sw = `<div class="seg"><button class="seg-b ${view === 'missions' ? 'on' : ''}" data-gbview="missions">Missions</button><button class="seg-b ${view === 'test' ? 'on' : ''}" data-gbview="test">🔒 Server test</button></div>`;
+        if (view === 'test') return sw + this.testHTML();
+        return sw + this.missionsListHTML();
+      }
+      return this.missionsListHTML();
+    },
+    missionsListHTML() {
       const UI = TX.UI;
       const track = this.active ? this.active.trackKey() : 'bash';
       const t = TX.missions.tracks[track] || TX.missions.tracks.bash;
@@ -19638,7 +20212,7 @@ export EDITOR=nano
       <p><b>Broke something?</b> Type <code>reset-machine</code> in any shell (or use Settings) to restore factory files.</p></div>`;
     },
     bindDrawer(body, tab) {
-      body.querySelectorAll('.ins').forEach((el) => el.addEventListener('click', () => { if (!this.active) return; this.active.term.paste(el.dataset.cmd); this.active.focus(); }));
+      body.querySelectorAll('.ins').forEach((el) => el.addEventListener('click', () => { if (!this.active) return; this.noteCheatInsert(el.dataset.cmd); this.active.term.paste(el.dataset.cmd); this.active.focus(); }));
       const cs = body.querySelector('#open-cs'); if (cs) cs.addEventListener('click', () => TX.UI.openCheatSheet());
       if (tab === 'missions') {
         const hint = (b, kind, sel) => { const id = b.closest('.m-item').dataset.id; if (!TX.UI.isDone(id)) TX.UI.useHint(id, kind); const p = b.closest('.m-body').querySelector(sel); p.hidden = false; b.querySelector('small') && b.querySelector('small').remove(); const xp = b.closest('.m-item').querySelector('.m-xp'); const mi = TX.lessons.mission(id); if (!TX.UI.isDone(id)) xp.textContent = TX.UI.reward(mi) + ' XP'; };
@@ -19646,6 +20220,14 @@ export EDITOR=nano
         body.querySelectorAll('.m-ans').forEach((b) => b.addEventListener('click', () => hint(b, 'answer', '.m-ans-text')));
         body.querySelectorAll('[data-guide]').forEach((b) => b.addEventListener('click', () => TX.UI.showGuide(TX.lessons.byId(b.dataset.guide))));
         body.querySelectorAll('[data-test]').forEach((b) => b.addEventListener('click', () => { const L = TX.lessons.byId(b.dataset.test); if (TX.UI.state.certs[L.id]) TX.UI.showCertificate(L); else TX.UI.startTest(L); }));
+        body.querySelectorAll('[data-gbview]').forEach((b) => b.addEventListener('click', () => { this.gbView = b.dataset.gbview; this.renderDrawer(); }));
+        const go = body.querySelector('#t-start');
+        if (go) {
+          const pw = body.querySelector('#t-pw');
+          const submit = () => this.startTest(pw.value, body.querySelector('#t-msg'));
+          go.addEventListener('click', submit);
+          pw.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') submit(); });
+        }
         body.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => { const k = b.dataset.open; const ex = this.sessions.find((s) => s.trackKey() === k); if (ex) this.activate(ex); else this.newTab(k); }));
       }
     },

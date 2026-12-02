@@ -501,7 +501,8 @@ export EDITOR=nano
     constructor(kind, savedRoot) {
       const d = KINDS[kind];
       if (!d) throw new Error('Unknown machine kind: ' + kind);
-      this.kind = kind; // linux | mac | windows | dos | solaris | freebsd | unix
+      this.key = kind; // registry name (the Git Bash test server is 'server')
+      this.kind = d.as || kind; // linux | mac | windows | dos | solaris | freebsd | unix  (the test server runs as 'linux')
       this.def = d;
       this.family = d.family || (kind === 'windows' || kind === 'dos' ? 'windows' : 'unix');
       this.hw = HW[kind];
@@ -515,7 +516,7 @@ export EDITOR=nano
       this.installed = new Set(d.installed);
       const root = savedRoot || d.build();
       this.vfs = new TX.VFS(root, { ci: d.ci, gens: null });
-      this.vfs.gens = d.gens ? d.gens(this) : gens(kind, this);
+      this.vfs.gens = d.gens ? d.gens(this) : gens(this.kind, this);
       this.home = d.home.slice();
       this.extra = d.extra ? d.extra() : {};
       this.env = {};
@@ -528,11 +529,24 @@ export EDITOR=nano
       return { total, used, free: total - used - cache - buffers, cache, buffers, avail: total - used, swapTotal: this.hw.swap || 2097148, swapUsed: 0, shared: Math.floor(total * 0.03) };
     }
     load() { const b = 0.4 + this.procs.reduce((a, p) => a + p.cpu, 0) / 40; return [b + Math.random() * 0.3, b * 0.9, b * 0.8]; }
-    tickProcs() { this.procs.forEach((p) => { p.cpu = Math.max(0, (p.cpu || 0) * 0.6 + (Math.random() < 0.3 ? Math.random() * (p.user === 'root' ? 1.5 : 6) : 0)); }); }
+    tickProcs() { this.procs.forEach((p) => { if (p.hog) { p.cpu = p.hog + Math.random() * 2.5; return; } p.cpu = Math.max(0, (p.cpu || 0) * 0.6 + (Math.random() < 0.3 ? Math.random() * (p.user === 'root' ? 1.5 : 6) : 0)); }); }
     spawn(name, extra = {}) { const p = Object.assign({ pid: this.nextPid++, name, cmd: name, user: 'student', cpu: 0.1, rss: TX.randInt(3000, 90000), vsz: TX.randInt(10000, 400000), stat: 'S', start: TX.p2(new Date().getHours()) + ':' + TX.p2(new Date().getMinutes()), tty: 'pts/0' }, extra); this.procs.push(p); return p; }
     kill(pid) { const i = this.procs.findIndex((p) => p.pid === pid); if (i < 0) return false; this.procs.splice(i, 1); return true; }
   }
   TX.Machine = Machine;
+  // Network interfaces with their addresses (used by ip / netplan). Built lazily from the machine's NET entry, so
+  // computers saved by older versions keep working.
+  TX.netLinks = (m) => {
+    const x = m.extra || (m.extra = {});
+    if (!x.links) {
+      const n = m.net;
+      x.links = [{ name: n.iface, mac: n.mac, up: true, carrier: true, addrs: [{ ip: n.ip, pfx: 24, dyn: true }] }];
+      if (n.iface2) x.links.push({ name: n.iface2, mac: n.mac2, up: false, carrier: true, addrs: [] });
+      if (n.wifi) x.links.push({ name: n.wifi, mac: '3c:a9:f4:21:7b:0e', up: true, carrier: false, addrs: [] });
+    }
+    if (x.gw === undefined) x.gw = m.net.gw;
+    return x.links;
+  };
   TX.machineGens = gens;
   TX.mkProcs = mkProcs;
   TX.SAMPLE = { README, HELLO_PY, GROCERIES, GRADES, POEM, SECRET, TODO, projectFiles };
@@ -548,7 +562,7 @@ export EDITOR=nano
     'collegeboard.org': ['104.18.12.33'], 'apstudents.collegeboard.org': ['104.18.13.33'], 'code.org': ['52.84.150.18'], 'khanacademy.org': ['151.101.1.195'],
     'youtube.com': ['142.250.64.78'], 'amazon.com': ['205.251.242.103'], 'openai.com': ['104.18.33.45'], 'anthropic.com': ['160.79.104.10'], 'claude.ai': ['160.79.104.10'],
     'wttr.in': ['5.9.243.187'], 'ifconfig.me': ['34.160.111.145'], 'localhost': ['127.0.0.1'], 'router.lan': ['192.168.1.1'], 'fcps.edu': ['198.51.100.50'], 'forsyth.k12.ga.us': ['198.51.100.60'],
-    'ubuntu-lab': ['192.168.1.42'], 'ubuntu-lab.lan': ['192.168.1.42'], 'macbook-pro.lan': ['192.168.1.57'], 'desktop-lab42': ['192.168.1.105'], 'desktop-lab42.lan': ['192.168.1.105'],
+    'srv-test': ['192.168.1.50'], 'srv-test.lan': ['192.168.1.50'], 'ubuntu-lab': ['192.168.1.42'], 'ubuntu-lab.lan': ['192.168.1.42'], 'macbook-pro.lan': ['192.168.1.57'], 'desktop-lab42': ['192.168.1.105'], 'desktop-lab42.lan': ['192.168.1.105'],
     '8.8.8.8': ['8.8.8.8'], '1.1.1.1': ['1.1.1.1'], '192.168.1.1': ['192.168.1.1'], '127.0.0.1': ['127.0.0.1'],
   };
   TX.resolve = (host) => {

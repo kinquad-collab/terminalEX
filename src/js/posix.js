@@ -906,6 +906,12 @@
     }
     makeCtx(name, args, io, opts = {}) {
       const sh = this;
+      // A machine can ask for no teaching tips (the Git Bash test server): drop the grey "(tip ...)" asides.
+      if (sh.m && sh.m.def && sh.m.def.noHints && !io.noHintsWrapped) {
+        const strip = (s) => String(s).replace(/\x1b\[2m\([^\x1b]*\)\x1b\[0m\n?/g, '');
+        const raw = io;
+        io = Object.assign({}, raw, { out: (s) => raw.out(strip(s)), err: (s) => raw.err(strip(s)), noHintsWrapped: true });
+      }
       const ctx = {
         sh, name, args, io,
         stdin: io.stdin, tty: io.tty && !io.pipeOut, term: this.term, m: this.m, vfs: this.vfs,

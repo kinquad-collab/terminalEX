@@ -491,3 +491,24 @@ body.testing #tabs, body.testing .actions, body.testing .newtab { visibility: hi
   .cs-cells { grid-template-columns: 1fr; }
   .student-pill { display: none; }
 }
+
+/* ---------- Git Bash server test */
+.seg { display: flex; gap: 4px; margin: 0 0 12px; padding: 3px; border-radius: 9px; background: rgba(127,127,127,.12); }
+.seg-b { flex: 1; border: 0; background: transparent; color: inherit; font: inherit; font-size: 13px; font-weight: 600; padding: 7px 8px; border-radius: 7px; cursor: pointer; opacity: .75; }
+.seg-b.on { background: var(--panel, #2a2d36); opacity: 1; box-shadow: 0 1px 3px rgba(0,0,0,.25); }
+.t-start { display: grid; gap: 8px; margin: 10px 0; }
+.t-start label { font-size: 13px; font-weight: 600; }
+.t-start input { font: inherit; padding: 9px 10px; border-radius: 8px; border: 1px solid rgba(127,127,127,.4); background: rgba(0,0,0,.2); color: inherit; }
+.t-start .pill { justify-self: start; }
+.t-msg { color: #ff6b6b; margin: 0; font-size: 13px; }
+.t-clockrow { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin: 4px 0 6px; }
+.t-clock { font: 700 28px/1 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
+.t-banner { margin: 8px 0 12px; padding: 10px 12px; border-radius: 8px; font-weight: 600; font-size: 13px; }
+.t-banner.ok { background: rgba(57,217,138,.15); border: 1px solid rgba(57,217,138,.5); }
+.t-banner.bad { background: rgba(255,107,107,.15); border: 1px solid rgba(255,107,107,.5); }
+.t-list .t-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 4px; }
+.t-list .t-row p { margin: 4px 0 0; font-size: 13px; opacity: .85; }
+.test-timer { font: 700 13px/1 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; padding: 7px 10px; border-radius: 999px; background: rgba(57,217,138,.15); border: 1px solid rgba(57,217,138,.45); white-space: nowrap; }
+.test-timer.low { background: rgba(255,176,0,.18); border-color: rgba(255,176,0,.6); }
+.test-timer.over { background: rgba(127,127,127,.15); border-color: rgba(127,127,127,.4); }
+.test-timer[hidden] { display: none; }

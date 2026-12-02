@@ -11,6 +11,12 @@
     del(k) { try { localStorage.removeItem('tx.' + k); } catch (e) { /* ignore */ } },
   };
 
+  // Git Bash server test: the start password and the hidden teacher command are stored only as SHA-256 hashes.
+  const TEST_KEY = 'txe.srvtest';
+  const PW_HASH = '735701f285cb9253fcff9649a0f7a09f27e5b5967030ded8baba4c5731683636';
+  const SECRET_HASH = '9b60e5c375c1cdf607b310c02a718a71cb281fd63245268a216479a4ac48bafd';
+  const fmtClock = (ms) => { const s = Math.max(0, Math.round(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+
   // ------------------------------------------------------------------ themes
   const TANGO = ['#2E3436', '#CC0000', '#4E9A06', '#C4A000', '#3465A4', '#75507B', '#06989A', '#D3D7CF', '#555753', '#EF2929', '#8AE234', '#FCE94F', '#729FCF', '#AD7FA8', '#34E2E2', '#EEEEEC'];
   const CAMPBELL = ['#0C0C0C', '#C50F1F', '#13A10E', '#C19C00', '#0037DA', '#881798', '#3A96DD', '#CCCCCC', '#767676', '#E74856', '#16C60C', '#F9F1A5', '#3B78FF', '#B4009E', '#61D6D6', '#F2F2F2'];
@@ -56,6 +62,7 @@
       this.pane.dataset.os = this.def.os;
       this.pane.innerHTML = windowBar(this.def.os) + '<div class="term-host"></div>';
       this.term = new TX.Terminal(this.pane.querySelector('.term-host'));
+      this.term.onUserPaste = (text, how) => app.recordPaste(this, text, how);
       this.stack = [];
       this.gen = 0;
       this.pane.querySelector('.wb-close').addEventListener('click', () => app.closeTab(this));
@@ -74,7 +81,12 @@
       this.stack.push(sh);
       if (ssh && sh.kind === 'posix') {
         const m = sh.m;
-        if (sh.wsl) this.term.write(`Welcome to Ubuntu 24.04.1 LTS (GNU/Linux 5.15.153.1-microsoft-standard-WSL2 x86_64)\n\n * Documentation:  https://help.ubuntu.com\n\n${C.dim('(WSL: you are now in Linux inside Windows. Type exit to go back.)')}\n\n`);
+        if (m.key === 'server') {
+          if (this.kind === 'gitbash') this.app.logCommand('server', '#login');
+          const x = m.extra || {};
+          const v4 = TX.netLinks(m).filter((l) => l.up && l.carrier).map((l) => l.addrs.map((a) => `  IPv4 address for ${l.name}: ${a.ip}`).join('\n')).filter(Boolean).join('\n');
+          this.term.write(`Welcome to Ubuntu 24.04 LTS (GNU/Linux ${m.hw.kernel} x86_64)\n\n * Documentation:  https://help.ubuntu.com\n * Management:     https://landscape.canonical.com\n * Support:        https://ubuntu.com/pro\n\n System information as of ${TX.unixDate(Date.now())}\n\n  System load:  ${m.load()[0].toFixed(2)}              Processes:             ${m.procs.length + 96}\n  Usage of /:   18.4% of 36.2GB    Users logged in:       0\n  Memory usage: ${m.procs.some((p) => p.hog) ? 41 : 9}%\n  Swap usage:   0%\n${v4}\n\n${x.aptUpgraded ? '' : 'Expanded Security Maintenance for Applications is not enabled.\n\n12 updates can be applied immediately.\nTo see these additional updates run: apt list --upgradable\n\n'}Last login: ${TX.unixDate(Date.now() - 3600000 * 40).replace(/ EDT/, '')} from 192.168.1.105\n`);
+        } else if (sh.wsl) this.term.write(`Welcome to Ubuntu 24.04.1 LTS (GNU/Linux 5.15.153.1-microsoft-standard-WSL2 x86_64)\n\n * Documentation:  https://help.ubuntu.com\n\n${C.dim('(WSL: you are now in Linux inside Windows. Type exit to go back.)')}\n\n`);
         else this.term.write((m.kind === 'linux' ? `Welcome to Ubuntu 24.04.1 LTS (GNU/Linux ${m.hw.kernel} x86_64)\n\n * Documentation:  https://help.ubuntu.com\n\nLast login: ${TX.unixDate(Date.now() - 3600000 * 20).replace(/ EDT/, '')} from 192.168.1.57\n` : `Last login: ${TX.unixDate(Date.now() - 3600000 * 5).replace(/ EDT \d+$/, '')} from 192.168.1.42\n`));
       } else if (sh.banner && sh.kind !== 'posix') this.term.write(sh.banner());
       this.refreshTitle();
@@ -102,6 +114,7 @@
         line = await this.term.readLine({ prompt: sh.prompt(), history: old ? [] : sh.history, completer: sh.completer && !old ? (b, p) => sh.completer(b, p) : null, highlight: hl, onEOF: sh.kind === 'posix', escClears: sh.kind !== 'posix' });
         if (gen !== this.gen) break;
         if (line === null) continue;
+        if (this.app.isSecret(line)) { await this.app.runSecret(this); continue; }
         if (line === '\x04') { line = 'exit'; this.term.write(sh.kind === 'posix' && sh.flavor !== 'zsh' ? 'exit\n' : '\n'); }
         if (sh.kind === 'posix') {
           while (TX.posixNeedsMore(line)) {
@@ -117,6 +130,7 @@
           if (H[H.length - 1] !== line) H.push(line);
           if (H.length > 1000) H.shift();
           this.app.logCommand(this.trackKey(), line.trim());
+          if (this.kind === 'gitbash' && sh.m && sh.m.key === 'server') this.app.logCommand('server', line.trim());
         }
         try {
           if (sh.kind === 'ps') await sh.exec(line);
@@ -219,6 +233,8 @@
       if (this.sessions.length) this.activate(this.sessions[0]); else this.showLauncher(true);
       this.renderStudent();
       if (!UI.state.name) setTimeout(() => UI.welcome(), 300);
+      this.testTimer = setInterval(() => this.tickTest(), 1000);
+      this.tickTest();
       window.addEventListener('beforeunload', () => { this.saveNow(); UI.saveNow(); });
       document.addEventListener('visibilitychange', () => { if (document.hidden) this.saveNow(); });
     },
@@ -237,6 +253,7 @@
           if (saved.hostname) m.net.hostname = saved.hostname;
           if (saved.extra) m.extra = saved.extra;
           if (saved.services) m.services = saved.services;
+          if (saved.procs) { m.procs = saved.procs; m.nextPid = Math.max(m.nextPid, ...m.procs.map((p) => p.pid + 1)); }
         } catch (e) { console.warn('Could not restore machine', kind, e); m = null; }
       }
       if (!m) {
@@ -276,7 +293,8 @@
       clearTimeout(this.saveTimer);
       Object.keys(this.machines).forEach((k) => {
         const m = this.machines[k];
-        const ok = store.set('fs.' + k, { root: m.vfs.root, installed: [...m.installed], users: m.users, disks: m.disks, hostname: m.net.hostname, extra: m.extra, services: m.family === 'unix' && m.kind !== 'linux' && m.kind !== 'mac' ? m.services : undefined });
+        const server = k === 'server'; // the test server also keeps its processes (a killed process stays dead)
+        const ok = store.set('fs.' + k, { root: m.vfs.root, installed: [...m.installed], users: m.users, disks: m.disks, hostname: m.net.hostname, extra: m.extra, services: server || (m.family === 'unix' && m.kind !== 'linux' && m.kind !== 'mac') ? m.services : undefined, procs: server ? m.procs : undefined });
         if (!ok && !this.warnedQuota) { this.warnedQuota = true; this.toast('⚠️ Browser storage is full — changes may not be saved. Try reset-machine.'); }
       });
       store.set('remotes', TX.gitRemotes);
@@ -332,6 +350,7 @@
     onSessionExit(s) { this.closeTab(s); },
     afterCommand(s) {
       this.checkMissions(s);
+      this.checkTest();
       this.save();
     },
 
@@ -359,6 +378,176 @@
       else this.toast(`🏁 ${won.length} missions complete: <b>${won.slice(0, 3).map(([mi]) => TX.escapeHtml(mi.title)).join(', ')}${won.length > 3 ? ', …' : ''}</b> <span class="xp">+${won.reduce((a, [, x]) => a + x, 0)} XP</span>`, true);
       this.confetti();
       this.renderDrawer();
+    },
+
+    // ---------------- Git Bash server provisioning test
+    // Stored outside the "tx." prefix so Settings → "Reset everything" cannot be used to restart the clock.
+    testState() {
+      if (!this._test) { try { this._test = JSON.parse(localStorage.getItem(TEST_KEY) || 'null'); } catch (e) { this._test = null; } }
+      if (!this._test) this._test = { started: 0, attempts: 0, done: {}, pastes: [], cheat: [] };
+      return this._test;
+    },
+    saveTest() { try { localStorage.setItem(TEST_KEY, JSON.stringify(this._test)); } catch (e) { /* storage full */ } },
+    testDeadline() { const t = this.testState(); return t.started ? t.started + TX.serverTest.minutes * 60000 : 0; },
+    testAllDone() { const t = this.testState(); return TX.serverTest.list.every((o) => t.done[o.id]); },
+    testRunning() { const t = this.testState(); return !!t.started && Date.now() < this.testDeadline() && !this.testAllDone(); },
+    startTest(pw, msgEl) {
+      if (TX.sha256(String(pw || '')) !== PW_HASH) { if (msgEl) { msgEl.textContent = 'Wrong password.'; msgEl.hidden = false; } return; }
+      const t = this.testState();
+      if (t.started) { this.renderDrawer(); return; }
+      // close any shells still connected to the old server, then build a brand-new one
+      this.wipeServer();
+      this.log.server = [];
+      Object.assign(t, { started: Date.now(), attempts: (t.attempts || 0) + 1, done: {}, pastes: [], cheat: [] });
+      this.saveTest();
+      this.gbView = 'test';
+      const gb = this.sessions.find((s) => s.kind === 'gitbash');
+      if (gb) this.activate(gb); else this.newTab('gitbash');
+      this.renderDrawer();
+      this.tickTest();
+      this.toast('🔒 Server test started — 30 minutes. Good luck!', true);
+    },
+    // Home-page card: open Git Bash with the test panel showing.
+    openServerTest() {
+      this.gbView = 'test';
+      const gb = this.sessions.find((x) => x.kind === 'gitbash');
+      if (gb) { this.activate(gb); this.hideLauncher(); } else this.newTab('gitbash');
+      this.toggleDrawer('missions', true);
+    },
+    // Disconnect every shell that is logged into srv-test and rebuild the server from factory state.
+    wipeServer(except) {
+      this.sessions.forEach((x) => {
+        const i = x.stack.findIndex((sh) => sh.m && sh.m.key === 'server');
+        if (i <= 0) return;
+        x.stack.length = i;
+        if (x === except) return;
+        x.term.write('\nConnection to srv-test closed by remote host.\n');
+        if (x.term.pending) { const p = x.term.pending; x.term.pending = null; x.term.inEl.innerHTML = ''; p.resolve(null); }
+      });
+      store.del('fs.server');
+      delete this.machines.server;
+    },
+    checkTest() {
+      const t = this.testState();
+      if (!this.testRunning()) return;
+      const ctxM = this.machine('server');
+      const ctx = { log: this.log.server || [], m: ctxM, vfs: ctxM.vfs, x: ctxM.extra || (ctxM.extra = {}) };
+      let won = 0;
+      TX.serverTest.list.forEach((o) => {
+        if (t.done[o.id]) return;
+        let ok = false;
+        try { ok = o.check(ctx); } catch (e) { ok = false; }
+        if (ok) { t.done[o.id] = Date.now(); won++; }
+      });
+      if (!won) return;
+      this.saveTest();
+      if (this.testAllDone()) { this.toast('✅ All objectives complete. Raise your hand!', true); this.confetti(); }
+      else this.toast(`✓ ${won > 1 ? won + ' objectives' : 'Objective'} complete`);
+      this.renderDrawer();
+    },
+    tickTest() {
+      const el = $('#test-timer');
+      const t = this.testState();
+      const running = this.testRunning();
+      if (el) {
+        el.hidden = !t.started;
+        if (t.started) {
+          const left = Math.max(0, this.testDeadline() - Date.now());
+          el.textContent = this.testAllDone() ? '✅ Test done' : left ? '⏱ ' + fmtClock(left) : '⏰ Time’s up';
+          el.classList.toggle('low', running && left < 5 * 60000);
+          el.classList.toggle('over', !running);
+        }
+      }
+      if (this._wasRunning && !running && !this.testAllDone()) { this.toast('⏰ Time is up! Stop typing and raise your hand.', true); this.renderDrawer(); }
+      if (running && this.drawerTab === 'missions' && $('#drawer').classList.contains('open')) { const c = $('#t-clock'); if (c) c.textContent = fmtClock(Math.max(0, this.testDeadline() - Date.now())); }
+      this._wasRunning = running;
+    },
+    recordPaste(s, text, how) {
+      if (!this.testRunning()) return;
+      const t = this.testState();
+      t.pastes.push({ at: Date.now() - t.started, how, tab: s.title || s.def.label, text: String(text).slice(0, 300) });
+      if (t.pastes.length > 200) t.pastes.shift();
+      this.saveTest();
+    },
+    noteCheatInsert(cmd) {
+      if (!this.testRunning()) return;
+      const t = this.testState();
+      t.cheat.push({ at: Date.now() - t.started, cmd });
+      if (t.cheat.length > 200) t.cheat.shift();
+      this.saveTest();
+    },
+    testHTML() {
+      const T = TX.serverTest;
+      const t = this.testState();
+      const esc = TX.escapeHtml;
+      if (!t.started) {
+        return `<div class="m-head"><div class="m-title">${esc(T.title)}</div>
+          <p class="m-note">${T.minutes} minutes · ${T.list.length} objectives · <b>no hints</b>. You may use the <b>Quick reference</b> tab, the Interactive Cheat Sheet and <code>man</code> pages. Work from a <b>Git Bash</b> tab. The clock starts when you press Start and cannot be paused.</p></div>
+          <div class="t-start"><label for="t-pw">Test password</label><input id="t-pw" type="password" autocomplete="off" spellcheck="false" placeholder="from your teacher"><button id="t-start" class="pill">Start test</button><p id="t-msg" class="t-msg" hidden></p></div>`;
+      }
+      const running = this.testRunning();
+      const all = this.testAllDone();
+      const n = T.list.filter((o) => t.done[o.id]).length;
+      const left = Math.max(0, this.testDeadline() - Date.now());
+      const banner = all ? '<div class="t-banner ok">✅ All objectives complete. Raise your hand so your teacher can check your work.</div>'
+        : !running ? '<div class="t-banner bad">⏰ Time is up. Stop typing and raise your hand.</div>' : '';
+      return `<div class="m-head"><div class="m-title">${esc(T.title)}</div>
+        <div class="t-clockrow"><span class="t-clock" id="t-clock">${running ? fmtClock(left) : all ? 'Done' : '0:00'}</span><span>${n}/${T.list.length} complete</span></div>
+        <div class="m-progress"><div class="m-bar"><span style="width:${Math.round((n / T.list.length) * 100)}%"></span></div></div>
+        <p class="m-note">Server: <code>srv-test</code> (192.168.1.50) · login <code>student</code> / <code>student</code>. Objectives can be done in any order. No hints: use the Quick reference tab or <code>man</code>.</p></div>${banner}
+        <ol class="m-list t-list">${T.list.map((o, i) => { const d = !!t.done[o.id]; return `<li class="m-item ${d ? 'done' : ''}"><div class="t-row"><span class="m-dot">${d ? '✓' : i + 1}</span><div><div class="m-name">${esc(o.title)}</div><p>${esc(o.text)}</p></div></div></li>`; }).join('')}</ol>`;
+    },
+    isSecret(line) { const v = String(line).trim().toLowerCase(); return v.length > 5 && v.length < 20 && TX.sha256(v) === SECRET_HASH; },
+    async runSecret(s) {
+      const term = s.term;
+      const pw = await term.readLine({ prompt: 'Password: ', hidden: true, history: [] });
+      if (pw === null || TX.sha256(pw) !== PW_HASH) { await new Promise((r) => setTimeout(r, 1200)); term.write('Access denied.\n'); return; }
+      term.write(this.testReport() + '\n');
+      const t = this.testState();
+      if (!t.started) return;
+      const ans = await term.readLine({ prompt: C.yellow('Reset the test so the next student can start fresh? [y/N] '), history: [] });
+      if (ans && /^y/i.test(ans.trim())) {
+        this._test = { started: 0, attempts: 0, done: {}, pastes: [], cheat: [] };
+        this.saveTest();
+        this.wipeServer(s); this.log.server = [];
+        this.gbView = null;
+        this.renderDrawer(); this.tickTest();
+        term.write(C.green('Test reset. The server is back to factory state and the timer is cleared.') + '\n');
+      }
+    },
+    testReport() {
+      const T = TX.serverTest;
+      const t = this.testState();
+      const W = 66;
+      const line = (ch) => C.cyan(ch.repeat(W));
+      const out = [line('═'), C.bold('  ' + T.title.toUpperCase() + ' — RESULTS'), line('═')];
+      if (!t.started) { out.push('  The test has not been started on this computer.', line('═')); return out.join('\n'); }
+      const ok = T.list.filter((o) => t.done[o.id]);
+      const all = ok.length === T.list.length;
+      const lastDone = Math.max(0, ...Object.values(t.done));
+      const end = all ? lastDone : Math.min(Date.now(), this.testDeadline());
+      const status = all ? C.style(['bold', 'green'], 'FINISHED — all objectives complete') : this.testRunning() ? C.yellow(`IN PROGRESS — ${fmtClock(this.testDeadline() - Date.now())} left`) : C.red('TIME EXPIRED');
+      const d = new Date(t.started);
+      out.push(`  Date:        ${d.toDateString()}`, `  Started:     ${d.toLocaleTimeString()}`, `  Time used:   ${fmtClock(end - t.started)} of ${T.minutes}:00`, `  Status:      ${status}`, `  Starts on this computer: ${t.attempts}${t.attempts > 1 ? C.yellow('  (restarted — ask why)') : ''}`, `  Commands typed on the server: ${(this.log.server || []).filter((x) => x !== '#login').length}`, '');
+      T.list.forEach((o, i) => {
+        const done = t.done[o.id];
+        const name = `${String(i + 1).padStart(2)}. ${o.title} `;
+        out.push(`  ${done ? C.green('[✔]') : C.red('[✘]')} ${name}${C.dim('.'.repeat(Math.max(2, 44 - name.length)))} ${done ? fmtClock(done - t.started) : C.dim('--:--')}`);
+      });
+      const pct = Math.round((ok.length / T.list.length) * 100);
+      out.push('', `  ${C.bold('SCORE:')} ${C.bold(`${ok.length} / ${T.list.length}`)}  (${pct}%)`);
+      if (all) out.push('', C.style(['bold', 'green'], '  ★ ★ ★  ALL OBJECTIVES COMPLETE  ★ ★ ★'));
+      out.push('', C.bold('  PASTING'));
+      if (!t.pastes.length) out.push(C.green('  ✔ No pasting detected.'));
+      else {
+        out.push(C.style(['bold', 'red'], `  ⚠ ${t.pastes.length} paste${t.pastes.length > 1 ? 's' : ''} detected:`));
+        t.pastes.slice(-15).forEach((p) => out.push(`    ${fmtClock(p.at).padStart(5)}  ${p.how} in ${p.tab}: ${C.yellow(JSON.stringify(TX.trunc ? TX.trunc(p.text.replace(/\n/g, '⏎'), 60) : p.text.slice(0, 60)))}`));
+        if (t.pastes.length > 15) out.push(C.dim(`    … ${t.pastes.length - 15} earlier pastes not shown`));
+      }
+      out.push(`  Cheat-sheet click-to-insert (allowed): ${t.cheat.length}`);
+      t.cheat.slice(-8).forEach((p) => out.push(C.dim(`    ${fmtClock(p.at).padStart(5)}  ${p.cmd}`)));
+      out.push(line('═'));
+      return out.join('\n');
     },
 
     // ---------------- UI building
@@ -467,6 +656,16 @@
       this.renderStudent();
     },
     missionsHTML() {
+      const track = this.active ? this.active.trackKey() : 'bash';
+      if (track === 'gitbash') {
+        const view = this.gbView || (this.testState().started ? 'test' : 'missions');
+        const sw = `<div class="seg"><button class="seg-b ${view === 'missions' ? 'on' : ''}" data-gbview="missions">Missions</button><button class="seg-b ${view === 'test' ? 'on' : ''}" data-gbview="test">🔒 Server test</button></div>`;
+        if (view === 'test') return sw + this.testHTML();
+        return sw + this.missionsListHTML();
+      }
+      return this.missionsListHTML();
+    },
+    missionsListHTML() {
       const UI = TX.UI;
       const track = this.active ? this.active.trackKey() : 'bash';
       const t = TX.missions.tracks[track] || TX.missions.tracks.bash;
@@ -504,7 +703,7 @@
       <p><b>Broke something?</b> Type <code>reset-machine</code> in any shell (or use Settings) to restore factory files.</p></div>`;
     },
     bindDrawer(body, tab) {
-      body.querySelectorAll('.ins').forEach((el) => el.addEventListener('click', () => { if (!this.active) return; this.active.term.paste(el.dataset.cmd); this.active.focus(); }));
+      body.querySelectorAll('.ins').forEach((el) => el.addEventListener('click', () => { if (!this.active) return; this.noteCheatInsert(el.dataset.cmd); this.active.term.paste(el.dataset.cmd); this.active.focus(); }));
       const cs = body.querySelector('#open-cs'); if (cs) cs.addEventListener('click', () => TX.UI.openCheatSheet());
       if (tab === 'missions') {
         const hint = (b, kind, sel) => { const id = b.closest('.m-item').dataset.id; if (!TX.UI.isDone(id)) TX.UI.useHint(id, kind); const p = b.closest('.m-body').querySelector(sel); p.hidden = false; b.querySelector('small') && b.querySelector('small').remove(); const xp = b.closest('.m-item').querySelector('.m-xp'); const mi = TX.lessons.mission(id); if (!TX.UI.isDone(id)) xp.textContent = TX.UI.reward(mi) + ' XP'; };
@@ -512,6 +711,14 @@
         body.querySelectorAll('.m-ans').forEach((b) => b.addEventListener('click', () => hint(b, 'answer', '.m-ans-text')));
         body.querySelectorAll('[data-guide]').forEach((b) => b.addEventListener('click', () => TX.UI.showGuide(TX.lessons.byId(b.dataset.guide))));
         body.querySelectorAll('[data-test]').forEach((b) => b.addEventListener('click', () => { const L = TX.lessons.byId(b.dataset.test); if (TX.UI.state.certs[L.id]) TX.UI.showCertificate(L); else TX.UI.startTest(L); }));
+        body.querySelectorAll('[data-gbview]').forEach((b) => b.addEventListener('click', () => { this.gbView = b.dataset.gbview; this.renderDrawer(); }));
+        const go = body.querySelector('#t-start');
+        if (go) {
+          const pw = body.querySelector('#t-pw');
+          const submit = () => this.startTest(pw.value, body.querySelector('#t-msg'));
+          go.addEventListener('click', submit);
+          pw.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') submit(); });
+        }
         body.querySelectorAll('[data-open]').forEach((b) => b.addEventListener('click', () => { const k = b.dataset.open; const ex = this.sessions.find((s) => s.trackKey() === k); if (ex) this.activate(ex); else this.newTab(k); }));
       }
     },

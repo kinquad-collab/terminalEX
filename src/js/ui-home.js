@@ -117,6 +117,7 @@
         <button class="tool-card" data-tool="cheat"><span>📘</span><b>Interactive Cheat Sheet</b><span class="ux-dim">${TX.reference.TASKS.length} tasks × 8 systems, each with ▶ Run</span></button>
         <button class="tool-card" data-tool="history"><span>🌳</span><b>History & Family Tree</b><span class="ux-dim">From UNIX (1969) and CP/M to today</span></button>
         <button class="tool-card" data-tool="automation"><span>🤖</span><b>Automation Lab</b><span class="ux-dim">Ready-made Python scripts + CSV data</span></button>
+        <button class="tool-card" data-tool="srvtest"><span>🔒</span><b>Server Provisioning Test</b><span class="ux-dim">Git Bash · ${TX.serverTest.minutes} minutes · password from your teacher</span></button>
         <button class="tool-card" data-tool="badges"><span>🏅</span><b>Badges</b><span class="ux-dim">${Object.keys(st.badges).length}/${UI.BADGES.length} earned</span></button>
       </div>
       ${TX.SHELL_ERAS.map(([era, label]) => `<h2 class="home-h">${label}</h2><div class="launch-grid">${TX.SHELL_ORDER.filter((k) => TX.SHELLS[k].era === era).map(shellCard).join('')}</div>`).join('')}
@@ -135,7 +136,7 @@
       if (t.closest('#home-student')) return st.name ? UI.studentMenu() : UI.welcome();
       if (t.closest('#home-check')) return UI.checkFileFlow();
       const tool = t.closest('[data-tool]');
-      if (tool) { const k = tool.dataset.tool; if (k === 'cheat') return UI.openCheatSheet(); if (k === 'history') return UI.openHistory(); if (k === 'badges') return UI.showBadges(); if (k === 'automation') return UI.practice('automation'); }
+      if (tool) { const k = tool.dataset.tool; if (k === 'cheat') return UI.openCheatSheet(); if (k === 'history') return UI.openHistory(); if (k === 'badges') return UI.showBadges(); if (k === 'automation') return UI.practice('automation'); if (k === 'srvtest') return TX.app.openServerTest(); }
       const b = t.closest('button[data-guide],button[data-practice],button[data-test],button[data-cert],button[data-history]');
       if (!b) return;
       if (b.dataset.guide) UI.showGuide(TX.lessons.byId(b.dataset.guide));

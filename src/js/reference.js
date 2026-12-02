@@ -257,6 +257,9 @@
   add('sys', 'host', 'Computer name', '', {
     bash: 'hostname', zsh: 'hostname', freebsd: 'hostname', solaris: 'hostname', unix: '!V7 had no hostname: the computer was not on a network.', cmd: 'hostname', powershell: '$env:COMPUTERNAME', dos: '!DOS PCs had no network name (unless you added network software).',
   }, 'hostname');
+  add('sys', 'sethost', 'Rename the computer', 'Servers get names that say what they do (web01, db02). Changing it needs the administrator.', {
+    bash: { c: 'sudo hostnamectl set-hostname lab-pc\nhostname', input: ['student'], n: 'hostnamectl with no arguments shows the name, OS and kernel. sudo hostname NAME also works until the next reboot.' }, zsh: { c: 'sudo scutil --set HostName lab-pc', run: false }, freebsd: { c: 'sysrc hostname=lab-pc', run: false, n: 'Saved in /etc/rc.conf; hostname lab-pc changes it right now.' }, solaris: { c: 'hostname lab-pc', run: false, n: 'Permanent: svccfg -s system/identity:node setprop config/nodename = lab-pc' }, unix: '!V7 had no hostname: the computer was not on a network.', cmd: { c: 'netdom renamecomputer %COMPUTERNAME% /newname:lab-pc', run: false, n: 'Takes effect after a restart.' }, powershell: { c: 'Rename-Computer -NewName lab-pc', run: false, n: 'Takes effect after a restart.' }, dos: '!DOS PCs had no network name.',
+  }, 'hostname rename computer name hostnamectl');
   add('sys', 'whoami', 'Who am I logged in as?', '', {
     bash: 'whoami', zsh: 'whoami', freebsd: 'whoami', solaris: 'whoami', unix: 'who am i', cmd: 'whoami', powershell: 'whoami', dos: '!Nobody logged in to DOS: one computer, one person, no passwords.',
   }, 'user');
@@ -308,6 +311,15 @@
   add('net', 'ip', 'My IP address', '', {
     bash: 'ip addr', zsh: 'ifconfig en0', freebsd: 'ifconfig em0', solaris: 'ipadm show-addr', unix: '!No network: V7 talked to other computers by phone line with uucp.', cmd: 'ipconfig', powershell: 'Get-NetIPAddress', dos: '!No networking built in.',
   }, 'ipconfig ifconfig address');
+  add('net', 'ipadd', 'Add an IP address to a network card', 'A server often needs a fixed (static) address so other computers can always find it. One card can have several addresses.', {
+    bash: { c: 'sudo ip addr add 192.168.1.99/24 dev enp0s3\nip -br addr', input: ['student'], n: 'Find the card name first with ip addr. /24 means the subnet mask 255.255.255.0. Remove it with ip addr del.' }, zsh: { c: 'sudo ifconfig en0 alias 192.168.1.99 255.255.255.0', run: false }, freebsd: { c: 'ifconfig em0 alias 192.168.1.99/24', run: false }, solaris: { c: 'ipadm create-addr -T static -a 192.168.1.99/24 net0/v4b', run: false }, unix: '!No network.', cmd: { c: 'netsh interface ip add address "Ethernet" 192.168.1.99 255.255.255.0', run: false }, powershell: { c: 'New-NetIPAddress -InterfaceAlias Ethernet -IPAddress 192.168.1.99 -PrefixLength 24', run: false }, dos: '!No networking built in.',
+  }, 'static ip address add subnet');
+  add('net', 'ifup', 'Turn a network card on or off', 'A card that is DOWN cannot send anything, even with an address.', {
+    bash: { c: 'ip -br link\nsudo ip link set wlp2s0 down\nip -br link', input: ['student'], n: 'up turns it on, down turns it off. ip link shows UP or DOWN for each card.' }, zsh: { c: 'sudo ifconfig en0 down', run: false }, freebsd: { c: 'ifconfig em0 up', run: false }, solaris: { c: 'ipadm enable-if -t net0', run: false }, unix: '!No network.', cmd: { c: 'netsh interface set interface "Ethernet" enable', run: false }, powershell: { c: 'Enable-NetAdapter -Name Ethernet', run: false }, dos: '!No networking built in.',
+  }, 'interface up down enable disable link nic');
+  add('net', 'netplan', 'Make network settings permanent', 'Settings made with ip disappear at reboot. Ubuntu Server keeps them in YAML files that netplan applies.', {
+    bash: { c: 'sudo nano /etc/netplan/50-cloud-init.yaml\nsudo netplan apply', run: false, n: 'Under ethernets: → the card name: use  addresses: [192.168.1.99/24]  or  dhcp4: true. Indent with spaces, never tabs.' }, zsh: { c: 'networksetup -setmanual Ethernet 192.168.1.99 255.255.255.0 192.168.1.1', run: false }, freebsd: { c: 'sysrc ifconfig_em0="inet 192.168.1.99/24"', run: false }, solaris: { c: 'ipadm create-addr -T static -a 192.168.1.99/24 net0/v4', run: false, n: 'ipadm settings are permanent unless you add -t.' }, unix: '!No network.', cmd: { c: 'netsh interface ip set address "Ethernet" static 192.168.1.99 255.255.255.0 192.168.1.1', run: false }, powershell: { c: 'New-NetIPAddress -InterfaceAlias Ethernet -IPAddress 192.168.1.99 -PrefixLength 24 -DefaultGateway 192.168.1.1', run: false }, dos: '!No networking built in.',
+  }, 'netplan yaml permanent static');
   add('net', 'ping', 'Is a computer reachable?', 'ping sends tiny "are you there?" packets and times the reply.', {
     bash: 'ping -c 3 google.com', zsh: 'ping -c 3 google.com', freebsd: 'ping -c 3 google.com', solaris: { c: 'ping google.com', n: 'Solaris ping just says "google.com is alive". ping -s shows timings.' }, unix: '!No network.', cmd: 'ping -n 3 google.com', powershell: 'Test-Connection google.com -Count 3', dos: '!No network.',
   }, 'ping reach');
@@ -351,6 +363,9 @@
   add('perm', 'passwd', 'The list of user accounts', '', {
     bash: 'cat /etc/passwd', zsh: { c: 'dscl . list /Users', run: false }, freebsd: 'cat /etc/passwd', solaris: 'cat /etc/passwd', unix: { c: 'cat /etc/passwd', n: 'In 1979 the (scrambled) passwords were in this file. They moved to /etc/shadow later because anyone could read it.' }, cmd: 'net user', powershell: 'Get-LocalUser', dos: '!No users.',
   }, 'accounts users list');
+  add('perm', 'adduser', 'Create a user account', 'Every person who uses a server should have their own account, with their own home folder.', {
+    bash: { c: 'sudo adduser alice\ngrep alice /etc/passwd', input: ['student'], n: 'adduser makes the home folder for you. The lower-level useradd needs -m to do that.' }, zsh: { c: 'sudo sysadminctl -addUser alice', run: false }, freebsd: { c: 'pw useradd alice -m', run: false, n: 'adduser asks questions one by one.' }, solaris: { c: 'useradd -m alice', run: false }, unix: '!No adduser: root edited /etc/passwd by hand with ed and made the home folder with mkdir.', cmd: { c: 'net user alice /add', run: false }, powershell: { c: 'New-LocalUser alice -NoPassword', run: false }, dos: '!MS-DOS had no users.',
+  }, 'useradd adduser new user account');
 
   // ------------------------------------------------------------------ Installing software
   add('pkg', 'install', 'Install a program', 'A package manager downloads and installs software for you.', {
