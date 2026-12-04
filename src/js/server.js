@@ -48,6 +48,7 @@
         shadow: { $file: 'root:*:19800:0:99999:7:::\nstudent:$y$j9T$Q1w...:19900:0:99999:7:::\n', $mode: 0o640 },
         'os-release': 'PRETTY_NAME="Ubuntu 24.04 LTS"\nNAME="Ubuntu"\nVERSION_ID="24.04"\nVERSION="24.04 LTS (Noble Numbat)"\nVERSION_CODENAME=noble\nID=ubuntu\nID_LIKE=debian\nHOME_URL="https://www.ubuntu.com/"\n',
         issue: 'Ubuntu 24.04 LTS \\n \\l\n\n',
+        'lsb-release': 'DISTRIB_ID=Ubuntu\nDISTRIB_RELEASE=24.04\nDISTRIB_CODENAME=noble\nDISTRIB_DESCRIPTION="Ubuntu 24.04 LTS"\n',
         fstab: '# <file system> <mount point> <type> <options> <dump> <pass>\nUUID=7d2e4f10-3b6a-4e9c-8a51-2c0f9b3d6e71 /          ext4  defaults 0 1\nUUID=a91c0e3d-1f5b-4c22-9e0a-6f8d2b7c1e44 /boot      ext4  defaults 0 2\nUUID=3A1F-77C2  /boot/efi  vfat  umask=0077 0 1\n',
         'resolv.conf': 'nameserver 127.0.0.53\noptions edns0 trust-ad\nsearch lan\n',
         shells: '/bin/sh\n/bin/bash\n/usr/bin/bash\n',
@@ -59,7 +60,7 @@
       },
       home: { student: { $uid: 'student', $mode: 0o750, '.bashrc': "# ~/.bashrc\nalias ll='ls -alF'\nexport EDITOR=nano\n", '.profile': '# ~/.profile\n' } },
       mnt: {}, opt: {}, srv: {}, run: {}, sys: {}, media: {},
-      proc: { cpuinfo: { $gen: 'cpuinfo' }, meminfo: { $gen: 'meminfo' }, uptime: { $gen: 'uptime' }, version: { $gen: 'version' }, loadavg: { $gen: 'loadavg' }, mdstat: { $gen: 'mdstat' } },
+      proc: { cpuinfo: { $gen: 'cpuinfo' }, meminfo: { $gen: 'meminfo' }, uptime: { $gen: 'uptime' }, version: { $gen: 'version' }, loadavg: { $gen: 'loadavg' }, mdstat: { $gen: 'mdstat' }, partitions: { $gen: 'partitions' } },
       root: { $mode: 0o700, '.bashrc': '# root bashrc\n' },
       tmp: { $mode: 0o777, '.cache': { $uid: 'www-data', xmrig: { $size: 6291456, $uid: 'www-data', $mode: 0o755 }, 'config.json': { $file: '{ "pools": [ { "url": "pool.minexmr.com:443" } ] }\n', $uid: 'www-data' } } },
       usr: { bin: {}, sbin: {}, lib: {}, local: { bin: {}, share: {} }, share: {} },
@@ -101,6 +102,12 @@
       const own = TX.machineGens('server', m);
       ['cpuinfo', 'meminfo', 'version', 'syslog'].forEach((k) => { g[k] = own[k]; });
       const md = g.mdstat;
+      g.partitions = () => {
+        const rows = ['major minor  #blocks  name', ''];
+        m.disks.forEach((d, i) => { const maj = 8, base = i * 16; rows.push(`   ${maj}     ${String(base).padStart(4)} ${String(Math.round(d.size / 1024)).padStart(10)} ${d.dev}`); (d.parts || []).forEach((p, j) => rows.push(`   ${maj}     ${String(base + j + 1).padStart(4)} ${String(Math.round(p.size / 1024)).padStart(10)} ${p.dev}`)); });
+        Object.keys((m.extra && m.extra.md) || {}).forEach((k, i) => rows.push(`   9     ${String(i).padStart(4)} ${String(Math.round(m.disks[1].size / 1024)).padStart(10)} ${k}`));
+        return rows.join('\n') + '\n';
+      };
       g.mdstat = () => { if (m.extra && m.extra.md && Object.keys(m.extra.md).length) m.extra.raidViewed = Date.now(); return md(); };
       return g;
     },
@@ -109,7 +116,7 @@
   const mdOrig = TX.posixCmds.mdadm;
   TX.posixCmds.mdadm = Object.assign({}, mdOrig, { fn: async (c) => {
     const r = await mdOrig.fn(c);
-    if (c.m.key === 'server' && !r && c.args.some((a) => a === '--detail' || a === '-D') && c.m.extra.md && Object.keys(c.m.extra.md).length) c.m.extra.raidViewed = Date.now();
+    if (c.m.key === 'server' && !r && c.args.some((a) => ['--detail', '-D', '--examine', '-E', '--query', '-Q'].includes(a)) && c.m.extra.md && Object.keys(c.m.extra.md).length) c.m.extra.raidViewed = Date.now();
     if (c.m.key === 'server' && !r && c.args.some((a) => a === '--create' || a === '-C')) c.m.extra.raidViewed = 0;
     return r;
   } });
@@ -119,22 +126,31 @@
     ran: (t, re) => t.log.some((c) => re.test(c)),
     addr: (t, name, ip, pfx) => { const l = TX.netLinks(t.m).find((k) => k.name === name); return !!l && l.up && l.addrs.some((a) => a.ip === ip && a.pfx === pfx); },
     md0: (t) => (t.x.md || {}).md0,
+    // Any ps that lists every user's processes: BSD style with both a and x in any order (aux, faux, auxww, axo, uax),
+    // or UNIX style with -e or -A (-e, -ef, -eo ..., -AF, -ely). Also top, htop and pstree.
+    allProcs: (line) => {
+      if (/(^|[;&|]\s*)(sudo\s+)?(top|htop|pstree)\b/.test(line)) return true;
+      return line.split(/[;&|]+/).some((seg) => {
+        const w = seg.trim().split(/\s+/); const i = w.findIndex((x) => x === 'ps'); if (i < 0) return false;
+        return w.slice(i + 1).some((o) => /^-[a-zA-Z]+$/.test(o) ? /[eA]/.test(o) || (/a/.test(o) && /x/.test(o)) : /^[a-zA-Z]+$/.test(o) && /a/.test(o) && /x/.test(o));
+      });
+    },
   };
   TX.serverTest = {
     title: 'Server Provisioning Test',
     minutes: 30,
     list: [
       { id: 't-ssh', title: 'Connect to the server', text: 'From this Git Bash window, open a remote shell on the new server srv-test (192.168.1.50). Account: student, password: student.', check: (t) => t.log.includes('#login') },
-      { id: 't-ver', title: 'Check the versions', text: 'Find out which Ubuntu release the server runs AND which Linux kernel version it uses.', check: (t) => T.ran(t, /lsb_release|os-release|\/etc\/issue|hostnamectl|neofetch/) && T.ran(t, /uname\s+(-\w*[ar]|--all|--kernel-release)|hostnamectl|\/proc\/version/) },
+      { id: 't-ver', title: 'Check the versions', text: 'Find out which Ubuntu release the server runs AND which Linux kernel version it uses.', check: (t) => T.ran(t, /lsb_release|lsb-release|os-release|\/etc\/\S*release|\/etc\/issue|hostnamectl|neofetch|fastfetch/) && T.ran(t, /uname\s+(-\w*[ar]|--all|--kernel-release)|hostnamectl|\/proc\/version|neofetch|fastfetch/) },
       { id: 't-update', title: 'Refresh the package lists', text: 'Download the latest list of available software packages.', check: (t) => !!t.x.aptUpdated },
       { id: 't-upgrade', title: 'Install all updates', text: 'Upgrade every installed package to its newest version.', check: (t) => !!t.x.aptUpgraded },
       { id: 't-host', title: 'Name the server', text: 'This machine is going to be a web server. Change its hostname to web01.', check: (t) => t.m.net.hostname === 'web01' },
       { id: 't-ip1', title: 'Add a static IP address', text: 'Give the server\'s main wired network interface (the one that is already connected) a second, static address: 192.168.1.60 with a /24 subnet.', check: (t) => T.addr(t, t.m.net.iface, '192.168.1.60', 24) },
       { id: 't-ip2', title: 'Second network card', text: 'The server has a second network card that is switched off. Turn it on and give it the address 10.10.0.5/24.', check: (t) => T.addr(t, t.m.net.iface2, '10.10.0.5', 24) },
-      { id: 't-disks', title: 'Find the disks', text: 'List every disk and partition in the server. Two of the disks are brand new and empty.', check: (t) => T.ran(t, /\blsblk\b|fdisk\s+-l|\bblkid\b|\blshw\b|parted\s+-l/) },
+      { id: 't-disks', title: 'Find the disks', text: 'List every disk and partition in the server. Two of the disks are brand new and empty.', check: (t) => T.ran(t, /\blsblk\b|fdisk\s+-l|\bblkid\b|\blshw\b|parted\s+-l|\/proc\/partitions|\bls\b.*\/dev\/sd/) },
       { id: 't-raid', title: 'Build a RAID 1 mirror', text: 'Combine the two empty disks into a RAID 1 (mirror) array named /dev/md0, so the data survives if one disk dies.', check: (t) => { const r = T.md0(t); return !!r && r.level === 1 && r.devices.map((d) => d.dev).sort().join(',') === 'sdb,sdc'; } },
       { id: 't-raidck', title: 'Check the RAID', text: 'Show the status of your new array and confirm both disks are in it.', check: (t) => !!T.md0(t) && !!t.x.raidViewed },
-      { id: 't-ps', title: 'See every process', text: 'List every process running on the server, from all users, not just your own.', check: (t) => T.ran(t, /\bps\s+(.*\s)?-?(aux|axu|ax|-e|-A|-ef|-eF|-ely)\b|\bps\s+-e|^\s*(sudo\s+)?(top|htop|pstree)\b/) },
+      { id: 't-ps', title: 'See every process', text: 'List every process running on the server, from all users, not just your own.', check: (t) => t.log.some(T.allProcs) },
       { id: 't-kill', title: 'Stop the intruder', text: 'Something on this server is using almost all of the CPU. Find it and stop it.', check: (t) => !t.m.procs.some((p) => p.name === 'xmrig') },
       { id: 't-user', title: 'Create an admin account', text: 'Create a new user account named webadmin that has its own home directory.', check: (t) => t.m.users.includes('webadmin') && !!t.vfs.get(['home', 'webadmin']) },
     ],

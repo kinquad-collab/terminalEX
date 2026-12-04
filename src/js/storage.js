@@ -59,12 +59,42 @@
     return g;
   };
   def('mdadm', async (c) => {
+    // Split combined short flags (-Cv, -vC, -CR) and accept --raid-disks, the long alias of --raid-devices.
+    c.args = c.args.flatMap((x) => /^-[CDvqfRAEQSs]{2,}$/.test(x) ? x.slice(1).split('').map((f) => '-' + f) : [x.replace(/^--raid-disks(?==|$)/, '--raid-devices')]);
     const a = c.args;
     const A = arrays(c.m);
     const opt = (long, short) => { const i = a.findIndex((x) => x === long || x === short || x.startsWith(long + '=') || (short && x.startsWith(short) && x.length > 2 && !x.startsWith('--'))); if (i < 0) return undefined; const x = a[i]; if (x.includes('=')) return x.split('=')[1]; if (short && x.startsWith(short) && x !== short) return x.slice(short.length); return a[i + 1]; };
     const has = (...f) => a.some((x) => f.includes(x));
     if (!a.length || has('--help', '-h')) { c.outln('Usage: mdadm --create /dev/md0 --level=1 --raid-devices=2 /dev/sdc /dev/sdd\n       mdadm --detail /dev/md0\n       mdadm /dev/md0 --fail /dev/sdc     (pretend a disk broke)\n       mdadm /dev/md0 --remove /dev/sdc\n       mdadm /dev/md0 --add /dev/sdc      (put a new disk in: it rebuilds)\n       mdadm --stop /dev/md0\n       cat /proc/mdstat                    (watch the arrays)\n' + C.dim('Practice disks: /dev/sdc and /dev/sdd (both blank). The system disk is protected.')); return 0; }
     const needRoot = () => { if (isRoot(c)) return false; c.err('mdadm: must be super-user to perform this action\n' + C.dim('(try  sudo mdadm ... )') + '\n'); return true; };
+    const uuidOf = (r) => { let h = 0; for (const ch of r.name + r.created) h = (h * 31 + ch.charCodeAt(0)) >>> 0; const x = (h.toString(16) + 'a3f19c07').slice(0, 8); return `${x}:${x.split('').reverse().join('')}:4c2e19ab:7d05f3e1`; };
+    if (has('--detail', '-D') && has('--scan', '-s')) {
+      if (needRoot()) return 1;
+      Object.values(A).forEach((r) => c.outln(`ARRAY /dev/${r.name} metadata=1.2 name=${c.m.net.hostname}:${r.name.replace('md', '')} UUID=${uuidOf(r)}`));
+      return 0;
+    }
+    if (has('--query', '-Q')) {
+      const name = devName(a.find((x) => /^(\/dev\/)?(md\d+|sd[a-z]+)$/.test(x)));
+      const r = A[name];
+      if (r) { c.outln(`/dev/${r.name}: ${human(blocks(r) * 1024)} raid${r.level} ${r.n} devices, ${r.devices.filter((d) => d.state === 'spare').length} spares. Use mdadm --detail for more detail.`); return 0; }
+      const owner = Object.values(A).find((x) => x.devices.some((d) => d.dev === name));
+      if (owner) { c.outln(`/dev/${name}: is not an md array
+/dev/${name}: device ${owner.devices.findIndex((d) => d.dev === name)} in ${owner.n} device active raid${owner.level} /dev/${owner.name}.  Use mdadm --examine for more detail.`); return 0; }
+      c.outln(`/dev/${name || '?'}: is not an md array`); return 1;
+    }
+    if (has('--examine', '-E')) {
+      if (needRoot()) return 1;
+      const ds = a.filter((x) => /^\/dev\/sd[a-z]+$/.test(x)).map(devName);
+      if (!ds.length) { c.err('mdadm: No devices to examine\n'); return 2; }
+      let code = 0;
+      ds.forEach((d) => {
+        const r = Object.values(A).find((x) => x.devices.some((y) => y.dev === d));
+        if (!r) { c.err(`mdadm: No md superblock detected on /dev/${d}.\n`); code = 1; return; }
+        const i = r.devices.findIndex((y) => y.dev === d);
+        c.outln(`/dev/${d}:\n          Magic : a92b4efc\n        Version : 1.2\n     Array UUID : ${uuidOf(r)}\n           Name : ${c.m.net.hostname}:${r.name.replace('md', '')}\n     Raid Level : raid${r.level}\n   Raid Devices : ${r.n}\n\n    Device Role : Active device ${i}\n    Array State : ${r.devices.map((y) => (y.state === 'faulty' ? '.' : 'A')).join('')} ('A' == active, '.' == missing, 'R' == replacing)`);
+      });
+      return code;
+    }
     if (has('--detail', '-D')) {
       const name = devName(a.find((x) => /md\d+/.test(x)));
       const r = A[name];

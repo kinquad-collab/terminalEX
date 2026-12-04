@@ -1517,6 +1517,7 @@
   def('hostname', (c) => {
     if (c.args[0] === '-I') { if (c.m.kind === 'linux' && c.sh.flavor !== 'gitbash') { c.outln(TX.netLinks(c.m).filter((l) => l.up && l.carrier).map((l) => l.addrs.map((a) => a.ip).join(' ')).filter(Boolean).join(' ') + ' '); return; } c.outln(c.m.net.ip + ' '); return; }
     if (c.args[0] === '-i') { c.outln('127.0.1.1'); return; }
+    if ((c.args[0] === '-F' || c.args[0] === '--file') && c.args[1]) { const f = c.vfs.get(c.path(c.args[1])); const n = f && typeof f.c === 'string' ? f.c.split('\n').map((x) => x.trim()).find((x) => x && !x.startsWith('#')) : null; if (!n) return c.fail(`${c.args[1]}: No such file or directory`); if (c.user !== 'root') return c.fail('you must be root to change the host name'); c.m.net.hostname = n; c.vfs.changed(); return; }
     if (c.args[0] && !c.args[0].startsWith('-')) { if (c.user !== 'root') return c.fail('you must be root to change the host name'); c.m.net.hostname = c.args[0]; c.vfs.changed(); return; }
     c.outln(c.m.net.hostname);
   });
@@ -1930,7 +1931,13 @@
     if (!obj) { c.err('Usage: ip [ OPTIONS ] OBJECT { COMMAND | help }\nwhere  OBJECT := { address | link | route | neigh | ... }\n'); return 255; }
     if ('address'.startsWith(obj) || obj === 'a' || obj === 'addr') {
       if (sub === 'add' || sub === 'del' || sub === 'delete') {
-        const cidr = rest[0];
+        // Real iproute2 accepts the address anywhere (dev ens33 192.168.1.60/24), an optional 'local' keyword,
+        // and a dotted netmask (192.168.1.60/255.255.255.0).
+        const KW = ['dev', 'brd', 'broadcast', 'label', 'scope', 'peer', 'valid_lft', 'preferred_lft', 'metric'];
+        let cidr = null;
+        for (let k = 0; k < rest.length; k++) { const w = rest[k]; if (KW.includes(w)) { k++; continue; } if (w === 'local') continue; cidr = w; break; }
+        const mask = cidr && /^([\d.]+)\/(\d+\.\d+\.\d+\.\d+)$/.exec(cidr);
+        if (mask) { const bits = mask[2].split('.').map(Number).reduce((s, o) => s + (o >>> 0).toString(2).split('').filter((b) => b === '1').length, 0); cidr = mask[1] + '/' + bits; }
         const { name, link } = findDev(rest);
         if (!cidr || !/^[\d.]+(\/\d+)?$/.test(cidr) || !validIp(cidr.split('/')[0])) { c.err(`Error: any valid prefix is expected rather than "${cidr || ''}".\n`); return 1; }
         if (!name) { c.err('Not enough information: "dev" argument is required.\n'); return 2; }
@@ -1984,7 +1991,8 @@
     }
     if ('link'.startsWith(obj) || obj === 'l') {
       if (sub === 'set') {
-        const name = rest[0] === 'dev' ? rest[1] : rest[0];
+        const di = rest.indexOf('dev');
+        const name = di >= 0 ? rest[di + 1] : rest.find((w) => !['up', 'down', 'mtu', 'name', 'address'].includes(w));
         const l = L.find((k) => k.name === name);
         if (!l) { c.err(`Cannot find device "${name || ''}"\n`); return 1; }
         if (needRoot()) return 2;
@@ -2284,7 +2292,16 @@
     c.outln(`   Domain Name: ${d.toUpperCase()}\n   Registry Domain ID: ${TX.randInt(1e6, 9e6)}_DOMAIN_COM-VRSN\n   Registrar WHOIS Server: whois.markmonitor.com\n   Registrar URL: http://www.markmonitor.com\n   Updated Date: 2024-08-02T02:17:33Z\n   Creation Date: 1997-09-15T04:00:00Z\n   Registry Expiry Date: 2028-09-14T04:00:00Z\n   Registrar: MarkMonitor Inc.\n   Domain Status: clientDeleteProhibited\n   Name Server: NS1.${d.toUpperCase()}\n   Name Server: NS2.${d.toUpperCase()}\n   DNSSEC: unsigned`);
   }, { pkg: 'whois' });
   def('ssh', async (c) => {
-    const target = c.args.filter((a) => !a.startsWith('-'))[0];
+    // Options that take a value (-l user, -p 22, -i key ...) must not be read as the destination.
+    let target = null, loginName = null;
+    for (let k = 0; k < c.args.length; k++) {
+      const a = c.args[k];
+      if (/^-[BbcDEeFIiJLlmOoPpQRSWw]$/.test(a)) { if (a === '-l') loginName = c.args[k + 1]; k++; continue; }
+      if (/^-l./.test(a)) { loginName = a.slice(2); continue; }
+      if (a.startsWith('-')) continue;
+      target = a; break;
+    }
+    if (target && loginName && !target.includes('@')) target = loginName + '@' + target;
     if (!target) { c.err('usage: ssh [-46AaCfGgKkMNnqsTtVvXxYy] [-B bind_interface] [-b bind_address]\n           destination [command [argument ...]]\n'); return 255; }
     let [user, host] = target.includes('@') ? target.split('@') : [c.user === 'root' ? 'root' : 'student', target];
     const ip = TX.resolve(host);
@@ -2389,7 +2406,18 @@
     c.err(C.dim('(TerminalEX keeps the practice password as "student" so you never get locked out.)\n'));
   }, { only: LX });
   def('useradd adduser', async (c) => {
-    const name = c.args.filter((a) => !a.startsWith('-')).pop();
+    // Options that take a value, so their value is never mistaken for the user name.
+    const VAL = c.name === 'useradd' ? 'bcdefgGkKpsuUZ' : '';
+    const LONGV = ['--shell', '--home', '--home-dir', '--groups', '--gid', '--uid', '--comment', '--gecos', '--expiredate', '--inactive', '--password', '--skel', '--key', '--base-dir', '--ingroup', '--firstuid', '--lastuid', '--conf', '--extrausers'];
+    let makeHome = c.name === 'adduser', name = null;
+    for (let k = 0; k < c.args.length; k++) {
+      const a = c.args[k];
+      if (a === '--create-home') { makeHome = true; continue; }
+      if (a === '--no-create-home' || a === '-M') { makeHome = false; continue; }
+      if (a.startsWith('--')) { if (LONGV.includes(a)) k++; continue; }
+      if (a.startsWith('-') && a.length > 1) { for (let j = 1; j < a.length; j++) { if (a[j] === 'm') makeHome = true; if (VAL.includes(a[j])) { if (j === a.length - 1) k++; break; } } continue; }
+      name = a;
+    }
     if (!name) return c.fail('Usage: useradd [options] LOGIN');
     if (c.user !== 'root') return c.fail('Permission denied.\nuseradd: cannot lock /etc/passwd; try again later.');
     if (c.m.users.includes(name)) return c.fail(`user '${name}' already exists`, 9);
@@ -2397,7 +2425,7 @@
     const uid = 1000 + c.m.users.length;
     const pw = c.vfs.get(['etc', 'passwd']);
     pw.c += `${name}:x:${uid}:${uid}::/home/${name}:/bin/bash\n`;
-    if (c.name === 'adduser' || c.args.includes('-m')) {
+    if (makeHome) {
       c.vfs.mkdir(['home', name], { parents: true, owner: name });
       if (c.name === 'adduser') c.outln(`info: Adding user \`${name}' ...\ninfo: Selecting UID/GID from range 1000 to 59999 ...\ninfo: Adding new group \`${name}' (${uid}) ...\ninfo: Adding new user \`${name}' (${uid}) with group \`${name} (${uid})' ...\ninfo: Creating home directory \`/home/${name}' ...\ninfo: Copying files from \`/etc/skel' ...`);
     }
