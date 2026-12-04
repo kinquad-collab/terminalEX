@@ -1791,9 +1791,12 @@
     if (c.args[0] === '-l' || c.args[0] === '-L') { c.outln(' 1) SIGHUP\t 2) SIGINT\t 3) SIGQUIT\t 4) SIGILL\t 5) SIGTRAP\n 6) SIGABRT\t 7) SIGBUS\t 8) SIGFPE\t 9) SIGKILL\t10) SIGUSR1\n11) SIGSEGV\t12) SIGUSR2\t13) SIGPIPE\t14) SIGALRM\t15) SIGTERM\n17) SIGCHLD\t18) SIGCONT\t19) SIGSTOP\t20) SIGTSTP\t21) SIGTTIN'); return; }
     let sig = 'TERM';
     const pids = [];
-    for (const a of c.args) {
-      if (/^-(\d+|[A-Z]+)$/.test(a)) sig = a.slice(1).replace(/^SIG/, '');
-      else if (a === '-s') continue;
+    for (let i = 0; i < c.args.length; i++) {
+      const a = c.args[i];
+      // Signals: -9, -KILL, -SIGKILL, -kill, -s KILL, -s 9, -n 9, --signal KILL
+      if (/^-(\d+|[A-Za-z]+)$/.test(a) && a !== '-s' && a !== '-n') sig = a.slice(1).toUpperCase().replace(/^SIG/, '');
+      else if (a === '-s' || a === '-n' || a === '--signal') { sig = String(c.args[++i] || 'TERM').toUpperCase().replace(/^SIG/, ''); }
+      else if (a === '--') continue;
       else if (/^%\d+$/.test(a)) { const j = c.sh.jobs.find((x) => x.id === +a.slice(1)); if (j) { pids.push(j.pid); j.done = true; j.code = 143; } else c.err(`${c.sh.name}: kill: ${a}: no such job\n`); }
       else if (/^\d+$/.test(a)) pids.push(+a);
       else { c.err(`${c.sh.name}: kill: ${a}: arguments must be process or job IDs\n`); return 1; }
@@ -1804,11 +1807,21 @@
     return code;
   });
   def('killall pkill', (c) => {
-    const { rest } = getopt(c.args, 'fiu:9s:');
+    // Pull signal options out first so -9 / -KILL / -SIGKILL / -s KILL / --signal KILL are never read as the process name.
+    const args = [];
+    for (let i = 0; i < c.args.length; i++) {
+      const a = c.args[i];
+      if (a === '-s' || a === '--signal') { i++; continue; }
+      if (/^--signal=/.test(a)) continue;
+      if (/^-(\d+|SIG[A-Za-z]+|KILL|TERM|HUP|INT|QUIT|USR1|USR2)$/i.test(a)) continue;
+      args.push(a);
+    }
+    const { f, rest } = getopt(args, 'fiu:');
     const pat = rest[0];
     if (!pat) return c.fail('no process name specified');
-    const re = c.name === 'killall' ? new RegExp('^' + pat + '$', 'i') : new RegExp(pat);
-    const hits = c.m.procs.filter((p) => re.test(p.name));
+    let re;
+    try { re = c.name === 'killall' ? new RegExp('^' + pat + '$', 'i') : new RegExp(pat); } catch (e) { return c.fail('invalid pattern'); }
+    const hits = c.m.procs.filter((p) => re.test(c.name === 'pkill' && f.f ? p.cmd : p.name));
     if (!hits.length) { if (c.name === 'killall') c.err(`${pat}: no process found\n`); return 1; }
     let code = 0;
     hits.forEach((p) => { if (p.user !== c.user && c.user !== 'root') { c.err(`${c.name}: killing pid ${p.pid} failed: Operation not permitted\n`); code = 1; } else c.m.kill(p.pid); });

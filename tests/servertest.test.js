@@ -69,3 +69,23 @@ test('Server test: mdadm accepts options before the md device (--create --verbos
   assert.ok(ids.includes('t-raid'), ids.join(','));
 });
 
+
+test('Server test: every common way to kill the miner (with sudo) scores the objective', async () => {
+  const ways = ['sudo kill 1337', 'sudo kill -9 1337', 'sudo kill -KILL 1337', 'sudo kill -SIGKILL 1337', 'sudo kill -s KILL 1337', 'sudo kill -s 9 1337',
+    'sudo pkill xmrig', 'sudo pkill -9 xmrig', 'sudo pkill -KILL xmrig', 'sudo pkill -f minexmr', 'sudo killall xmrig', 'sudo killall -9 xmrig', 'sudo killall -s KILL xmrig',
+    'sudo kill $(pgrep xmrig)', 'sudo kill -9 $(pidof xmrig)'];
+  for (const w of ways) {
+    const m = TX.sandbox.machine('server');
+    await TX.sandbox.run('bash', [w], { machine: m, input: ['student'], timeout: 10000 });
+    assert.ok(passed(m, ['#login']).includes('t-kill'), w);
+  }
+});
+
+test('Server test: killing the miner without sudo is refused, as on real Linux', async () => {
+  for (const w of ['kill 1337', 'kill -9 1337', 'pkill xmrig', 'pkill -9 xmrig']) {
+    const m = TX.sandbox.machine('server');
+    const r = await TX.sandbox.run('bash', [w], { machine: m });
+    assert.match(TX.sandbox.norm(r.out), /Operation not permitted/, w);
+    assert.ok(!passed(m, ['#login']).includes('t-kill'), w);
+  }
+});
