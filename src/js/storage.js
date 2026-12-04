@@ -76,7 +76,8 @@
     }
     if (has('--create', '-C')) {
       if (needRoot()) return 1;
-      const name = devName(opt('--create', '-C'));
+      // The md device can come anywhere after --create (e.g. --create --verbose /dev/md0), so look for it first.
+      const name = devName(a.find((x) => /^(\/dev\/)?md\d+$/.test(x)) || opt('--create', '-C'));
       const lvRaw = String(opt('--level', '-l') || '').toLowerCase().replace(/^raid/, '');
       const level = lvRaw === 'mirror' ? 1 : lvRaw === 'stripe' ? 0 : parseInt(lvRaw, 10);
       const n = parseInt(opt('--raid-devices', '-n'), 10);

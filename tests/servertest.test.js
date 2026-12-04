@@ -58,3 +58,14 @@ test('Server test: wrong answers do not count', async () => {
   const ids = passed(m, ['#login']);
   assert.deepStrictEqual(ids, ['t-ssh'], 'wrong prefix, card left off, RAID 0, no home folder, wrong name: ' + ids.join(','));
 });
+
+test('Server test: mdadm accepts options before the md device (--create --verbose /dev/md0)', async () => {
+  const m = TX.sandbox.machine('server');
+  const r = await TX.sandbox.run('bash', ['sudo mdadm --create --verbose /dev/md0 --level=mirror --raid-devices=2 /dev/sdb /dev/sdc', 'cat /proc/mdstat'], { machine: m, input: ['student', 'y'], timeout: 20000 });
+  const out = TX.sandbox.norm(r.out);
+  assert.doesNotMatch(out, /an md device must be given/);
+  assert.match(out, /md0 : active raid1/);
+  const ids = passed(m, ['#login']);
+  assert.ok(ids.includes('t-raid'), ids.join(','));
+});
+
